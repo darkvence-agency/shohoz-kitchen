@@ -3,13 +3,13 @@ import AppError from '../../utils/AppError';
 
 // ── Short SKU + product link rules ─────────────────────────────────────
 // One implementation, shared by the model's save hook, the product service, the
-// SKU-suggest endpoint and scripts/migrate-short-sku.ts. Kept apart from the
+// SKU-suggest endpoint and scripts/migrate-slug-no-sku.ts. Kept apart from the
 // service because the model needs it too (the service imports the model).
 
 /** A SKU typed on the product form: letters, digits and dashes, 2–12 characters. */
 export const MANUAL_SKU_PATTERN = /^[A-Z0-9-]{2,12}$/;
 
-/** Longest name part of a slug; the SKU is appended after it. */
+/** Longest slug, typed or built from the name. */
 const SLUG_NAME_MAX = 80;
 
 /**
@@ -98,17 +98,32 @@ export function slugifyName(name: string): string {
     return (lastDash > 0 ? cut.slice(0, lastDash) : cut).replace(/-+$/, '');
 }
 
+/** A product's link when none was typed: its name. The SKU is never part of it. */
+export function buildProductSlug(name: string): string {
+    return slugifyName(name) || 'product';
+}
+
+/** A slug typed on the product form, tidied by the same rules. Empty → '' (the caller builds one). */
+export function parseManualSlug(raw: unknown): string {
+    return raw == null ? '' : slugifyName(String(raw));
+}
+
 /**
- * A product's link: its name, then its SKU as the last segment
- * ("non-stick-fry-pan-26cm-nf01"). SKUs that predate the short format may carry
- * characters a URL should not, so the SKU part is cleaned the same way.
+ * Is this link used by any other product? Deleted products count, they keep their slug
+ * in the unique index. So do old links: taking one would send the people who already
+ * have it to a different product.
  */
-export function buildProductSlug(name: string, sku: string): string {
-    const skuPart = String(sku ?? '')
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, '-')
-        .replace(/^-+|-+$/g, '');
-    return `${slugifyName(name) || 'product'}-${skuPart}`;
+export async function isSlugTaken(ProductModel: Model<any>, slug: string, excludeId?: string): Promise<boolean> {
+    const filter: Record<string, unknown> = { $or: [{ slug }, { legacySlugs: slug }] };
+    if (excludeId) filter._id = { $ne: excludeId };
+    return Boolean(await ProductModel.exists(filter));
+}
+
+/** The base slug, or base-2, base-3… when another product already has it. */
+export async function uniqueProductSlug(ProductModel: Model<any>, base: string, excludeId?: string): Promise<string> {
+    let slug = base;
+    for (let n = 2; await isSlugTaken(ProductModel, slug, excludeId); n++) slug = `${base}-${n}`;
+    return slug;
 }
 
 /** Earlier slugs plus the one being replaced — no repeats, and never the current slug. */

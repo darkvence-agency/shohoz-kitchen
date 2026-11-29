@@ -1,5 +1,5 @@
 import { Schema, model, type Model } from 'mongoose';
-import { buildProductSlug, generateSku, mergeLegacySlugs, parseManualSku } from './product.sku';
+import { buildProductSlug, generateSku, parseManualSku, parseManualSlug, uniqueProductSlug } from './product.sku';
 
 // ── Variant Schema ─────────────────────────────────────────
 // One variant = one combination of color + size with its own price/stock/images
@@ -25,7 +25,7 @@ const productSchema = new Schema(
     {
         // ── Basic Info ──────────────────────────────────────────
         name:        { type: String, required: [true, 'Product name is required'], trim: true, maxlength: 200 },
-        // Always name + SKU ("non-stick-fry-pan-26cm-nf01"), rebuilt when either changes.
+        // The product link: typed on the form, or built from the name. Never holds the SKU.
         slug:        { type: String, unique: true, lowercase: true },
         // Slugs the product had before, so old links still find it.
         legacySlugs: { type: [String], default: [], index: true },
@@ -216,13 +216,11 @@ productSchema.pre('save', async function () {
     if (this.sku && (this.isNew || this.isModified('sku'))) this.sku = parseManualSku(this.sku);
     if (!this.sku) this.sku = await generateSku(this.constructor as Model<any>, this.name);
 
-    // Slug: name + SKU. The slug it replaces is kept so old links still resolve.
-    if (this.isNew || this.isModified('name') || this.isModified('sku')) {
-        const slug = buildProductSlug(this.name, this.sku);
-        if (!this.isNew && this.slug && this.slug !== slug) {
-            this.set('legacySlugs', mergeLegacySlugs(this.legacySlugs, this.slug, slug));
-        }
-        this.slug = slug;
+    // Slug: a typed one is tidied; none → built from the name. A rename or a new SKU
+    // leaves it alone, so links already shared keep their address.
+    if (this.isNew || !this.slug) {
+        const typed = parseManualSlug(this.slug);
+        this.slug = typed || (await uniqueProductSlug(this.constructor as Model<any>, buildProductSlug(this.name), String(this._id)));
     }
 
     // Auto-calculate base product discount %

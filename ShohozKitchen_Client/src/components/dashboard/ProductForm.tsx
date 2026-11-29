@@ -224,21 +224,13 @@ const ProductFormInner = ({ productId: propProductId }: { productId?: string }) 
         }
     }, [formData.price, formData.originalPrice]);
 
-    // Auto-generate slug
-    useEffect(() => {
-        if (!isEditing && formData.name) {
-            const slug = formData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-            setFormData((prev: any) => ({ ...prev, slug }));
-        }
-    }, [formData.name, isEditing]);
-
     // ── Suggested SKU ──
     const [fetchSkuSuggestion] = useLazySuggestSkuQuery();
     // Set once the admin types in the SKU box: their SKU wins for the rest of the session.
     const skuEditedByHand = useRef(false);
 
     // New product only: ask the server for the SKU this name would get, once typing pauses.
-    // Never on the edit form — an existing SKU is part of the product's link.
+    // Never on the edit form — an existing SKU stays until the admin changes it.
     useEffect(() => {
         if (isEditing || skuEditedByHand.current) return;
         const name = String(formData.name || '').trim();
@@ -666,11 +658,16 @@ const ProductFormInner = ({ productId: propProductId }: { productId?: string }) 
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            <Input label="Slug" name="slug" type="text" placeholder="auto-generated" value={formData.slug} onChange={handleChange} />
+                            <div className="space-y-1.5">
+                                <Input label="Slug (product link)" name="slug" type="text" placeholder="Auto from the name — e.g. dal-cutter" value={formData.slug} onChange={handleChange} />
+                                <p className="text-xs text-gray-400 break-all">
+                                    {formData.slug ? `/product/${formData.slug}` : 'Short link for sharing. Empty = built from the name'}
+                                </p>
+                            </div>
                             <div className="space-y-1.5">
                                 <Input label="SKU" name="sku" type="text" placeholder="Auto — e.g. NF01" value={formData.sku}
                                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => { skuEditedByHand.current = true; handleChange(e); }} />
-                                <p className="text-xs text-gray-400">Appears in the product link</p>
+                                <p className="text-xs text-gray-400">Not part of the product link</p>
                             </div>
                             <Input label="Brand" name="brand" type="text" placeholder="e.g. Lishan Group" value={formData.brand} onChange={handleChange} error={errors.brand} />
                         </div>

@@ -4,7 +4,7 @@ import AppError from '../../utils/AppError';
 import QueryBuilder from '../../utils/QueryBuilder';
 import { bulkUploadValidation } from './product.validation';
 import { logStockMovements } from '../inventory/inventory.ledger';
-import { buildProductSlug, generateSku, isSkuTaken, mergeLegacySlugs, parseManualSku } from './product.sku';
+import { buildProductSlug, generateSku, isSkuTaken, isSlugTaken, mergeLegacySlugs, parseManualSku, parseManualSlug, uniqueProductSlug } from './product.sku';
 
 // costPrice is the moving-average purchase cost kept by Inventory — staff-only data.
 // Public product responses never include it.
@@ -107,22 +107,22 @@ function duplicateToConflict(err: any): unknown {
         return new AppError(409, `SKU "${err.keyValue?.sku ?? ''}" is already taken. Leave the SKU empty to get the next free one.`);
     }
     if (isDuplicateKey(err, 'slug')) {
-        return new AppError(409, 'Another product already has this product link. Change the name or the SKU.');
+        return new AppError(409, 'Another product already has this product link. Type a different one, or leave it empty to build one from the name.');
     }
     return err;
 }
 
 /**
- * Two products saved at the same moment can be handed the same next SKU; the unique
- * index turns the second away (on sku, or on the slug built from it), so it is written
- * again with a freshly generated one. A SKU the admin typed is never swapped.
+ * Two products saved at the same moment can be handed the same next SKU or slug; the
+ * unique index turns the second away, so it is written again with a freshly generated
+ * one. `generated` is off when both were typed: what the admin typed is never swapped.
  */
-async function withSkuRetry<T>(autoSku: boolean, write: () => Promise<T>): Promise<T> {
+async function withSkuRetry<T>(generated: boolean, write: () => Promise<T>): Promise<T> {
     for (let retry = 0; ; retry++) {
         try {
             return await write();
         } catch (err) {
-            const lostRace = autoSku && (isDuplicateKey(err, 'sku') || isDuplicateKey(err, 'slug'));
+            const lostRace = generated && (isDuplicateKey(err, 'sku') || isDuplicateKey(err, 'slug'));
             if (!lostRace || retry >= SKU_RETRIES) throw duplicateToConflict(err);
         }
     }
@@ -436,6 +436,16 @@ const ProductService = {
         return sku;
     },
 
+    // A product link typed on the form: tidied and not used by any other product,
+    // now or as an old link (409). '' → none typed.
+    async _claimSlug(raw: unknown, excludeId?: string): Promise<string> {
+        const slug = parseManualSlug(raw);
+        if (slug && (await isSlugTaken(Product, slug, excludeId))) {
+            throw new AppError(409, `The product link "${slug}" is already in use. Type a different one, or leave it empty to build one from the name.`);
+        }
+        return slug;
+    },
+
     async _resolveCategoryLineage(payload: any) {
         if (!payload) return;
 
@@ -487,16 +497,18 @@ const ProductService = {
     // opts.actorId → recorded as "by" on the opening stock movement.
     // opts.skipOpeningMovement → the caller (Inventory quick-add) writes its own.
     async createProduct(payload: any, opts: { actorId?: string; skipOpeningMovement?: boolean } = {}) {
-        // The link is always name + SKU, built by the model's save hook — a slug sent with
-        // the form is not used. No SKU typed → the hook generates the next short one.
-        delete payload.slug;
+        // Nothing typed → the model's save hook generates them: the next short SKU, and a
+        // link from the name.
         delete payload.legacySlugs;
         const sku = await this._claimSku(payload.sku);
         if (sku) payload.sku = sku;
         else delete payload.sku;
+        const slug = await this._claimSlug(payload.slug);
+        if (slug) payload.slug = slug;
+        else delete payload.slug;
         await this._resolveCategoryLineage(payload);
         // Admin products are auto-approved and go live immediately.
-        const product = await withSkuRetry(!sku, () =>
+        const product = await withSkuRetry(!sku || !slug, () =>
             Product.create({ ...payload, approvalStatus: 'approved', approvedAt: new Date() })
         );
 
@@ -531,7 +543,8 @@ const ProductService = {
     async updateProduct(id: string, payload: any, actorId?: string) {
         // Remove discount from payload — it's auto-calculated in pre-save
         delete payload.discount;
-        // The link is rebuilt below from the name and SKU — never taken from the request.
+        // A link sent with the form, tidied and checked; applied below. '' → build it from the name.
+        const sentSlug = payload.slug === undefined ? undefined : await this._claimSlug(payload.slug, id);
         delete payload.slug;
         delete payload.legacySlugs;
         const expectedStock = typeof payload.expectedStock === 'number' ? payload.expectedStock : undefined;
@@ -541,10 +554,11 @@ const ProductService = {
         }
 
         // ── SKU + link ── findOneAndUpdate skips the model's save hook, so its rules are
-        // applied here: a new name or SKU rebuilds the slug, and the old slug is kept.
+        // applied here. The link changes only when the form changes it, and the old one
+        // is kept so links already shared still work.
         let current: any = null;
         let autoSku = false;
-        if (payload.name !== undefined || payload.sku !== undefined) {
+        if (payload.name !== undefined || payload.sku !== undefined || sentSlug !== undefined) {
             current = await Product.findOne({ _id: id, isDeleted: false }).select('name sku slug legacySlugs').lean();
             if (!current) throw new AppError(404, 'Product not found');
             const sentSku = payload.sku === undefined ? undefined : String(payload.sku ?? '').trim();
@@ -563,9 +577,8 @@ const ProductService = {
             const name = payload.name !== undefined ? String(payload.name).trim() : current.name;
             const out: Record<string, unknown> = {};
             if (autoSku) out.sku = await generateSku(Product, name);
-            const sku = String(out.sku ?? payload.sku ?? current.sku);
-            if (name === current.name && sku === current.sku) return out;
-            const slug = buildProductSlug(name, sku);
+            if (sentSlug === undefined) return out;
+            const slug = sentSlug || (await uniqueProductSlug(Product, buildProductSlug(name), id));
             if (slug !== current.slug) {
                 out.slug = slug;
                 out.legacySlugs = mergeLegacySlugs(current.legacySlugs, current.slug, slug);
@@ -600,7 +613,7 @@ const ProductService = {
                 if (guards.length) filter.$and = guards;
             }
 
-            product = await withSkuRetry(autoSku, async () =>
+            product = await withSkuRetry(autoSku || sentSlug === '', async () =>
                 Product.findOneAndUpdate(filter, { ...update, ...(await linkFields()) }, { new: true, runValidators: true })
                     .populate('category', 'name slug')
                     .populate('subCategory', 'name slug')
@@ -670,11 +683,12 @@ const ProductService = {
 
             try {
                 const payload: any = { ...parsed.data, approvalStatus: 'approved', approvedAt: new Date() };
+                delete payload.slug;
 
                 await this._resolveCategoryLineage(payload);
                 // Use create() (not insertMany) so pre-save hooks run per row
                 // (slug, sku, discount, variant labels) — same as single create.
-                // The row schema has no sku, so every row gets a generated one.
+                // Every row gets a generated SKU and a link from its name.
                 const doc = await withSkuRetry(true, () => Product.create(payload));
                 if (payload.category) await Category.findByIdAndUpdate(payload.category, { $inc: { productCount: 1 } });
                 if (payload.subCategory) await Category.findByIdAndUpdate(payload.subCategory, { $inc: { productCount: 1 } });
