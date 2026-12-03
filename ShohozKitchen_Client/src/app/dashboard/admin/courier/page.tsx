@@ -294,7 +294,7 @@ export default function CourierPage() {
                     <LuTriangleAlert size={18} className="mt-0.5 shrink-0" />
                     <p>
                         <b>Steadfast is not connected.</b> Booking parcels and tracking deliveries will not work until the
-                        Steadfast <b>API key</b> and <b>secret key</b> are added to the server. Parcels marked shipped by hand still show here.
+                        Steadfast <b>API key</b> and <b>secret key</b> are added under <b>Settings → Courier</b> (super admin). Parcels marked shipped by hand still show here.
                     </p>
                 </div>
             )}

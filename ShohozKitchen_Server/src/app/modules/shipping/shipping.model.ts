@@ -65,7 +65,16 @@ export interface IShippingSettings extends Document {
     // Snapshotted onto order.packages[].codChargeBps at booking time, so changing
     // it only affects parcels booked afterwards.
     codChargeBps: number;
+    // Double-order block (Settings → Business). When on, a storefront order is refused if
+    // the same phone already placed one in the last `doubleOrderWindowHours` hours (with
+    // one of the same products, unless `doubleOrderSameProductOnly` is off). Cancelled,
+    // returned and refunded orders do not count; dashboard orders are never blocked.
+    doubleOrderBlockEnabled: boolean;
+    doubleOrderWindowHours: number;
+    doubleOrderSameProductOnly: boolean;
 }
+
+export const MAX_DOUBLE_ORDER_WINDOW_HOURS = 720; // 30 days
 
 const shippingSettingsSchema = new Schema<IShippingSettings>({
     _key: { type: String, default: 'main', unique: true },
@@ -83,6 +92,9 @@ const shippingSettingsSchema = new Schema<IShippingSettings>({
         max: MAX_COD_CHARGE_BPS,
         validate: { validator: Number.isInteger, message: 'codChargeBps must be a whole number of basis points' },
     },
+    doubleOrderBlockEnabled: { type: Boolean, default: false },
+    doubleOrderWindowHours: { type: Number, default: 24, min: 1, max: MAX_DOUBLE_ORDER_WINDOW_HOURS },
+    doubleOrderSameProductOnly: { type: Boolean, default: true },
 }, { timestamps: true });
 
 export const ShippingSettings = mongoose.model<IShippingSettings>('ShippingSettings', shippingSettingsSchema);

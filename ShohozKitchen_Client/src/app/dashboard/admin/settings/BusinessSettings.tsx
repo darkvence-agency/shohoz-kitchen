@@ -15,8 +15,8 @@ const DEFAULT_COD_BPS = 100; // mirrors DEFAULT_COD_CHARGE_BPS on the server (1%
 const EXAMPLE_PARCEL = 1000; // ৳ collected, for the worked example under the rate
 
 /**
- * Settings → Business: the courier COD charge and the customer delivery charge.
- * Both cards read and write the shipping-settings singleton. This is the only place
+ * Settings → Business: the courier COD charge, the customer delivery charge and the
+ * double-order block. All three cards read and write the shipping-settings singleton. This is the only place
  * the delivery charges are set — there is no separate Shipping page any more.
  */
 export default function BusinessSettings() {
@@ -46,12 +46,102 @@ export default function BusinessSettings() {
         settings.defaultInsideDhakaRate, settings.defaultOutsideDhakaRate,
         settings.freeShippingThreshold, settings.freeShippingByThresholdEnabled,
     ].join('|');
+    const doubleOrderKey = [
+        settings.doubleOrderBlockEnabled, settings.doubleOrderWindowHours, settings.doubleOrderSameProductOnly,
+    ].join('|');
 
     return (
         <div className="grid items-start gap-5 lg:grid-cols-2">
             <CodChargeCard key={`cod-${codBps}`} savedBps={codBps} insideRate={settings.defaultInsideDhakaRate} syncing={isFetching} />
             <DeliveryChargeCard key={deliveryKey} settings={settings} syncing={isFetching} />
+            <DoubleOrderCard key={doubleOrderKey} settings={settings} syncing={isFetching} />
         </div>
+    );
+}
+
+/* ─── Double-order block ──────────────────────────────────── */
+
+type DoubleOrderDraft = { on?: boolean; hours?: string; sameProduct?: boolean };
+
+function DoubleOrderCard({ settings, syncing }: { settings: ShippingSettings; syncing: boolean }) {
+    const [save, { isLoading: saving }] = useUpdateShippingSettingsMutation();
+    const [draft, setDraft] = useState<DoubleOrderDraft>({});
+
+    const savedOn = settings.doubleOrderBlockEnabled === true;
+    const savedHours = settings.doubleOrderWindowHours ?? 24;
+    const savedSame = settings.doubleOrderSameProductOnly !== false;
+
+    const on = draft.on ?? savedOn;
+    const hoursText = draft.hours ?? String(savedHours);
+    const sameProduct = draft.sameProduct ?? savedSame;
+
+    const hoursNum = Number(hoursText.trim());
+    const hoursError = !hoursText.trim() ? 'Required'
+        : !Number.isInteger(hoursNum) ? 'Enter whole hours'
+        : hoursNum < 1 || hoursNum > 720 ? 'Between 1 and 720 hours (30 days)'
+        : undefined;
+
+    // Only send what changed, as the other cards do.
+    const patch: Partial<ShippingSettings> = {};
+    if (on !== savedOn) patch.doubleOrderBlockEnabled = on;
+    if (!hoursError && hoursNum !== savedHours) patch.doubleOrderWindowHours = hoursNum;
+    if (sameProduct !== savedSame) patch.doubleOrderSameProductOnly = sameProduct;
+
+    const changed = Object.keys(patch).length > 0;
+    const dirty = Object.keys(draft).length > 0 && (changed || !!hoursError);
+
+    const onSave = async () => {
+        try {
+            await save(patch).unwrap();
+            toast.success(on ? 'Double-order block saved' : 'Double-order block is off');
+        } catch (err) {
+            toast.error(apiError(err, 'Could not save the double-order block'));
+        }
+    };
+
+    return (
+        <Card
+            title="Double-order block"
+            description="Stops the same customer from placing the same order twice by mistake."
+        >
+            <Toggle
+                label={<span className="font-medium text-gray-800">Block repeat orders from the same phone</span>}
+                checked={on}
+                onChange={(v) => setDraft((d) => ({ ...d, on: v }))}
+            />
+            <Field
+                className="mt-3"
+                label="Within the last"
+                error={hoursError}
+                hint={on ? undefined : 'Off: every order goes through.'}
+            >
+                <UnitInput unit="hours" unitSide="right" aria-label="Hours" className="sm:w-1/2" inputMode="numeric"
+                    value={hoursText} disabled={!on} invalid={!!hoursError}
+                    onChange={(v) => setDraft((d) => ({ ...d, hours: v }))} />
+            </Field>
+            <div className="mt-3">
+                <Toggle
+                    label="Only when it is the same product"
+                    checked={sameProduct}
+                    onChange={(v) => setDraft((d) => ({ ...d, sameProduct: v }))}
+                />
+            </div>
+            <Note className="mt-3">
+                {sameProduct
+                    ? 'The same phone can still order a different product. '
+                    : 'The same phone cannot place any second order in this time. '}
+                Cancelled and returned orders do not count, and orders you create from the dashboard are never blocked.
+                The customer is asked to call you instead.
+            </Note>
+
+            <SaveRow
+                canSave={changed && !(on && hoursError) && !syncing}
+                dirty={dirty}
+                saving={saving}
+                onSave={onSave}
+                onDiscard={() => setDraft({})}
+            />
+        </Card>
     );
 }
 

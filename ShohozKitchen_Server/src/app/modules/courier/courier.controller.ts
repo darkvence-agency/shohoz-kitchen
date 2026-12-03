@@ -88,6 +88,27 @@ const CourierController = {
         sendResponse(res, { statusCode: 200, success: true, message: 'Steadfast balance fetched', data: balance });
     }),
 
+    // GET /api/courier/settings  (super admin) — where the keys come from, never the keys
+    getSettings: catchAsync(async (_req: Request, res: Response) => {
+        const data = await CourierService.getCredentialSettings();
+        sendResponse(res, { statusCode: 200, success: true, message: 'Courier settings', data });
+    }),
+
+    // PUT /api/courier/settings  (super admin) — saved only if Steadfast accepts them
+    saveSettings: catchAsync(async (req: Request, res: Response) => {
+        // validateRequest checks the body but does not hand back the trimmed values.
+        const apiKey = String(req.body.apiKey).trim();
+        const secretKey = String(req.body.secretKey).trim();
+        const data = await CourierService.saveCredentialSettings(apiKey, secretKey, req.user?.userId);
+        sendResponse(res, { statusCode: 200, success: true, message: 'Steadfast keys saved', data });
+    }),
+
+    // DELETE /api/courier/settings  (super admin) — back to the server's keys, if any
+    clearSettings: catchAsync(async (_req: Request, res: Response) => {
+        const data = await CourierService.clearCredentialSettings();
+        sendResponse(res, { statusCode: 200, success: true, message: 'Steadfast keys removed', data });
+    }),
+
     // POST /api/courier/webhook  (public — Steadfast calls this; guarded by shared secret)
     webhook: catchAsync(async (req: Request, res: Response) => {
         // A delivery webhook marks cash-on-delivery orders paid, so an unsigned one is

@@ -5,6 +5,7 @@ import SteadfastService from './steadfast.service';
 import OrderService from '../order/order.service';
 import { getCodChargeBps } from '../shipping/shipping.service';
 import config from '../../config';
+import { clearCredentials, describeCredentials, getSteadfastCredentials, saveCredentials } from './courierCredentials';
 
 // ── Status sets shared across booking / listing / sync ───────────────
 const BOOKABLE_STATUSES = ['pending', 'confirmed', 'processing'];          // can still go to courier
@@ -357,8 +358,8 @@ const CourierService = {
             all += g.n;
         }
         const att = (k: string) => (attention as { _id: string; n: number }[]).find((a) => a._id === k)?.n || 0;
-        const { api_key, secret_key, webhook_secret, auto_sync } = config.steadfast;
-        const configured = Boolean(api_key && secret_key);
+        const { webhook_secret, auto_sync } = config.steadfast;
+        const configured = (await getSteadfastCredentials()).source !== 'none';
         return {
             counts: { all, ...counts },
             attention: { confirmReturn: att('confirm_return'), onHold: att('on_hold') },
@@ -370,9 +371,8 @@ const CourierService = {
 
     // ── Pull the latest status for every parcel still with the courier ──
     async syncActive() {
-        const { api_key, secret_key } = config.steadfast;
-        if (!api_key || !secret_key) {
-            throw new AppError(400, 'Steadfast is not connected yet — add its API key and secret key first.');
+        if ((await getSteadfastCredentials()).source === 'none') {
+            throw new AppError(400, 'Steadfast is not connected yet — add its API key and secret key under Settings → Courier.');
         }
         const refs = await activeBookedRefs(SYNC_ALL_LIMIT);
         if (!refs.length) return { total: 0, ok: 0, failed: 0, results: [] };
@@ -486,6 +486,33 @@ const CourierService = {
 
     async getBalance() {
         return SteadfastService.getBalance();
+    },
+
+    // ── Settings → Courier: the Steadfast keys (super admin) ──
+    async getCredentialSettings() {
+        return describeCredentials();
+    },
+
+    // New keys are tried on Steadfast before they are saved, so a typo never replaces
+    // keys that work. A failed try costs one of Steadfast's login attempts.
+    async saveCredentialSettings(apiKey: string, secretKey: string, actorId?: string) {
+        let balance: { current_balance: number };
+        try {
+            balance = await SteadfastService.getBalance({ apiKey, secretKey });
+        } catch (err: any) {
+            const msg = String(err?.message || '');
+            if (/HTTP 40[13]/.test(msg)) {
+                throw new AppError(400, 'Steadfast did not accept these keys. Copy the API key and secret key again from the Steadfast merchant panel (API section). Nothing was saved.');
+            }
+            throw new AppError(502, `Could not reach Steadfast to check the keys, so nothing was saved. Try again in a minute. (${msg || 'network error'})`);
+        }
+        await saveCredentials(apiKey, secretKey, actorId);
+        return { ...(await describeCredentials()), balance: Number(balance?.current_balance ?? 0) };
+    },
+
+    async clearCredentialSettings() {
+        await clearCredentials();
+        return describeCredentials();
     },
 };
 

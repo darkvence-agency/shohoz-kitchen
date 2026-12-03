@@ -135,6 +135,28 @@ const ProductFormInner = ({ productId: propProductId }: { productId?: string }) 
     // ── Validation Errors State ──
     const [errors, setErrors] = useState<Record<string, string>>({});
 
+    // Delivery charge for this product: the Settings rate, its own charge, or free.
+    // Saved as shippingConfig.freeShipping / insideDhakaCost (0 = the Settings rate).
+    // "Own charge" is its own state, so emptying its box shows an error instead of
+    // silently switching back to the standard charge. Set from the product on load.
+    const [ownChargePicked, setOwnChargePicked] = useState(false);
+    const deliveryMode: 'default' | 'own' | 'free' = formData.shippingConfig?.freeShipping
+        ? 'free'
+        : ownChargePicked ? 'own' : 'default';
+    const pickDeliveryMode = (mode: 'default' | 'own' | 'free') => {
+        setOwnChargePicked(mode === 'own');
+        setErrors((prev) => { const { deliveryCharge: _d, ...rest } = prev; return rest; });
+        setFormData((prev: any) => ({
+            ...prev,
+            shippingConfig: {
+                ...prev.shippingConfig,
+                freeShipping: mode === 'free',
+                // Back to the Settings rate: drop the product's own charge.
+                insideDhakaCost: mode === 'default' ? '' : prev.shippingConfig.insideDhakaCost,
+            },
+        }));
+    };
+
     // Clear specific field error when user types
     const clearError = (field: string) => {
         if (errors[field]) {
@@ -208,6 +230,7 @@ const ProductFormInner = ({ productId: propProductId }: { productId?: string }) 
                 metaKeywords: prod.metaKeywords || [],
                 images: prod.images || [],
             }));
+            setOwnChargePicked(!prod.shippingConfig?.freeShipping && Number(prod.shippingConfig?.insideDhakaCost) > 0);
             setIsDataLoaded(true);
         }
     }, [isEditing, productToEdit]);
@@ -342,6 +365,10 @@ const ProductFormInner = ({ productId: propProductId }: { productId?: string }) 
         const stockNum = parseFloat(formData.stock);
         if (!isNaN(stockNum) && stockNum < 0) {
             newErrors.stock = 'Stock cannot be negative';
+        }
+
+        if (deliveryMode === 'own' && !(Number(formData.shippingConfig?.insideDhakaCost) > 0)) {
+            newErrors.deliveryCharge = "Enter this product's delivery charge, or pick another option";
         }
 
         // Variant validation
@@ -1214,28 +1241,41 @@ const ProductFormInner = ({ productId: propProductId }: { productId?: string }) 
                         <h3 className="font-bold text-gray-800 flex items-center gap-2"><FiShield className="text-emerald-500" /> Shipping & Warranty</h3>
 
                         <div className="space-y-3 p-4 bg-gray-50 rounded-md border border-gray-100">
-                            <label className="flex items-center gap-3 cursor-pointer">
-                                <input type="checkbox" name="shippingConfig.freeShipping" className="w-4 h-4 accent-emerald-500" checked={formData.shippingConfig.freeShipping} onChange={handleChange} />
-                                <span className="text-sm font-bold text-gray-700">Free Shipping</span>
-                            </label>
-                            {!formData.shippingConfig.freeShipping && (
-                                <>
-                                    <div className="grid grid-cols-2 gap-3 pt-1">
-                                        <div className="space-y-1">
-                                            <label className="text-[10px] font-bold text-gray-400">Delivery Charge (৳)</label>
-                                            <input type="number" name="shippingConfig.insideDhakaCost" placeholder={String(defaultInsideRate)} className="w-full px-3 py-2 bg-white border border-gray-200 rounded-md text-sm outline-none focus:border-emerald-300" value={formData.shippingConfig.insideDhakaCost} onChange={handleChange} />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <label className="text-[10px] font-bold text-gray-400">Est. Days</label>
-                                            <input type="number" name="shippingConfig.estimatedDays" placeholder="3" className="w-full px-3 py-2 bg-white border border-gray-200 rounded-md text-sm outline-none focus:border-emerald-300" value={formData.shippingConfig.estimatedDays} onChange={handleChange} />
-                                        </div>
-                                    </div>
-                                    <p className="text-[11px] text-gray-500">
-                                        Leave the charge empty to use the flat delivery charge (৳{defaultInsideRate}) from Settings → Business.
-                                        In a mixed cart the dearest product&apos;s charge applies to the whole order.
-                                    </p>
-                                </>
+                            <span className="text-sm font-bold text-gray-700 block">Delivery charge</span>
+                            <div role="radiogroup" aria-label="Delivery charge" className="space-y-2">
+                                {([
+                                    ['default', `Standard charge (৳${defaultInsideRate})`, 'The flat charge from Settings → Business'],
+                                    ['own', 'Own charge for this product', 'A different charge just for this product'],
+                                    ['free', 'Free delivery', 'Customers pay no delivery for this product'],
+                                ] as const).map(([mode, label, hint]) => (
+                                    <label key={mode} className="flex items-start gap-3 cursor-pointer">
+                                        <input type="radio" name="deliveryMode" className="mt-0.5 w-4 h-4 accent-emerald-500"
+                                            checked={deliveryMode === mode} onChange={() => pickDeliveryMode(mode)} />
+                                        <span>
+                                            <span className="text-sm font-semibold text-gray-700 block">{label}</span>
+                                            <span className="text-[11px] text-gray-500">{hint}</span>
+                                        </span>
+                                    </label>
+                                ))}
+                            </div>
+                            {deliveryMode === 'own' && (
+                                <div className="space-y-1 pl-7">
+                                    <label className="text-[10px] font-bold text-gray-400">This product&apos;s delivery charge (৳)</label>
+                                    <input type="number" min="1" name="shippingConfig.insideDhakaCost" placeholder="e.g. 120"
+                                        className={`w-full px-3 py-2 bg-white border rounded-md text-sm outline-none focus:border-emerald-300 ${errors.deliveryCharge ? 'border-red-300' : 'border-gray-200'}`}
+                                        value={formData.shippingConfig.insideDhakaCost} onChange={handleChange} />
+                                    {errors.deliveryCharge && <p className="text-[11px] text-red-500">{errors.deliveryCharge}</p>}
+                                </div>
                             )}
+                            {deliveryMode !== 'free' && (
+                                <div className="space-y-1">
+                                    <label className="text-[10px] font-bold text-gray-400">Est. Days</label>
+                                    <input type="number" name="shippingConfig.estimatedDays" placeholder="3" className="w-full px-3 py-2 bg-white border border-gray-200 rounded-md text-sm outline-none focus:border-emerald-300" value={formData.shippingConfig.estimatedDays} onChange={handleChange} />
+                                </div>
+                            )}
+                            <p className="text-[11px] text-gray-500">
+                                An order pays one delivery charge: with several products, the highest charge among them applies.
+                            </p>
                         </div>
 
                         <div className="space-y-3 p-4 bg-gray-50 rounded-md border border-gray-100">

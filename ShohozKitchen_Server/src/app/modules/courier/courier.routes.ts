@@ -1,6 +1,8 @@
 import express from 'express';
 import CourierController from './courier.controller';
 import { authMiddleware, authorizeRoles } from '../../middlewares/auth';
+import validateRequest from '../../middlewares/validateRequest';
+import { saveCourierSettingsValidation } from './courier.validation';
 
 const router = express.Router();
 
@@ -27,5 +29,11 @@ router.post('/orders/:orderId/packages/:packageId/book', ...desk, CourierControl
 router.get('/orders/:orderId/packages/:packageId/status', ...desk, CourierController.refreshStatus);
 
 router.get('/balance', ...admin, CourierController.getBalance);
+
+// Settings → Courier: the Steadfast API keys. Super admin only, like payment settings.
+const owner = [authMiddleware, authorizeRoles('superadmin')];
+router.get('/settings', ...owner, CourierController.getSettings);
+router.put('/settings', ...owner, validateRequest(saveCourierSettingsValidation), CourierController.saveSettings);
+router.delete('/settings', ...owner, CourierController.clearSettings);
 
 export const CourierRoutes = router;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_COD_CHARGE_BPS } from './shipping.model';
+import { MAX_COD_CHARGE_BPS, MAX_DOUBLE_ORDER_WINDOW_HOURS } from './shipping.model';
 
 const money = (field: string) =>
     z.number({ invalid_type_error: `${field} must be a number` })
@@ -23,5 +23,12 @@ export const updateShippingSettingsValidation = z.object({
             .min(0, 'COD charge cannot be negative')
             .max(MAX_COD_CHARGE_BPS, 'COD charge cannot be more than 100%')
             .optional(),
+        doubleOrderBlockEnabled: z.boolean().optional(),
+        doubleOrderWindowHours: z.number({ invalid_type_error: 'Hours must be a number' })
+            .int('Hours must be a whole number')
+            .min(1, 'At least 1 hour')
+            .max(MAX_DOUBLE_ORDER_WINDOW_HOURS, `At most ${MAX_DOUBLE_ORDER_WINDOW_HOURS} hours (30 days)`)
+            .optional(),
+        doubleOrderSameProductOnly: z.boolean().optional(),
     }),
 });

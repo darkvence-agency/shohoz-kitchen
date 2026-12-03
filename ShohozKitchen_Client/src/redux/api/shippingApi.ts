@@ -46,6 +46,14 @@ export interface ShippingSettings {
      * parcels booked afterwards. Edited on Settings → Business.
      */
     codChargeBps: number;
+    /**
+     * Double-order block: when on, the storefront refuses an order if the same phone
+     * ordered in the last `doubleOrderWindowHours` hours (the same product only, unless
+     * `doubleOrderSameProductOnly` is off). Dashboard orders are never blocked.
+     */
+    doubleOrderBlockEnabled?: boolean;
+    doubleOrderWindowHours?: number;
+    doubleOrderSameProductOnly?: boolean;
     updatedAt?: string;
 }
 

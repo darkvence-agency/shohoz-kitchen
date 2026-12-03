@@ -131,8 +131,34 @@ export const courierApi = baseApi.injectEndpoints({
         getCourierBalance: builder.query<{ data: { status?: number; current_balance: number } }, void>({
             query: () => '/courier/balance',
         }),
+
+        // Settings → Courier (super admin): where the Steadfast keys come from. The keys
+        // themselves are never sent back, only their last 4 characters.
+        getCourierSettings: builder.query<{ data: ICourierSettings }, void>({
+            query: () => '/courier/settings',
+            providesTags: ['CourierSettings'],
+        }),
+        // Steadfast checks the keys first; they are saved only if it accepts them.
+        saveCourierSettings: builder.mutation<{ data: ICourierSettings & { balance: number } }, { apiKey: string; secretKey: string }>({
+            query: (body) => ({ url: '/courier/settings', method: 'PUT', body }),
+            invalidatesTags: ['CourierSettings', 'Orders'],
+        }),
+        clearCourierSettings: builder.mutation<{ data: ICourierSettings }, void>({
+            query: () => ({ url: '/courier/settings', method: 'DELETE' }),
+            invalidatesTags: ['CourierSettings', 'Orders'],
+        }),
     }),
 });
+
+export interface ICourierSettings {
+    /** dashboard = keys saved in Settings; server = the server's own keys; none = not connected. */
+    source: 'dashboard' | 'server' | 'none';
+    apiKeyHint: string;
+    secretKeyHint: string;
+    updatedAt: string | null;
+    /** Whether removing the dashboard keys would fall back to working server keys. */
+    serverKeysSet: boolean;
+}
 
 export const {
     useGetCourierPackagesQuery,
@@ -144,4 +170,7 @@ export const {
     useRefreshCourierStatusMutation,
     useLazyGetCourierBalanceQuery,
     useGetCourierBalanceQuery,
+    useGetCourierSettingsQuery,
+    useSaveCourierSettingsMutation,
+    useClearCourierSettingsMutation,
 } = courierApi;

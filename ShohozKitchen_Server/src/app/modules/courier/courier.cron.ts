@@ -1,5 +1,6 @@
 import config from '../../config';
 import CourierService, { activeBookedRefs } from './courier.service';
+import { getSteadfastCredentials } from './courierCredentials';
 
 // ── Background delivery-status sync ──────────────────────────────────
 // Fallback for when the Steadfast webhook isn't wired up: every N minutes
@@ -13,6 +14,8 @@ let timer: NodeJS.Timeout | null = null;
 async function runOnce(): Promise<void> {
     // Up to MAX_PER_RUN booked parcels that are still moving, oldest-synced first —
     // the same set the board's "Sync all" works on.
+    // Keys can be added or removed in Settings at any time, so each run checks.
+    if ((await getSteadfastCredentials()).source === 'none') return;
     const items = await activeBookedRefs(MAX_PER_RUN);
     if (!items.length) return;
     const out = await CourierService.bulkRefresh(items);
@@ -20,12 +23,8 @@ async function runOnce(): Promise<void> {
 }
 
 export function startCourierAutoSync(): void {
-    const { api_key, secret_key, auto_sync, auto_sync_minutes } = config.steadfast;
+    const { auto_sync, auto_sync_minutes } = config.steadfast;
     if (!auto_sync) return;                       // not opted in
-    if (!api_key || !secret_key) {
-        console.log('⏭️  Steadfast auto-sync enabled but API keys are missing — skipping.');
-        return;
-    }
     if (timer) return;                            // guard against double-start
 
     const everyMs = Math.max(5, auto_sync_minutes) * 60 * 1000;

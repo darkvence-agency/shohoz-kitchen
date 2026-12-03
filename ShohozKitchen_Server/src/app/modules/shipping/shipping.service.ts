@@ -63,6 +63,7 @@ export async function updateSettings(payload: Partial<IShippingSettings>): Promi
         'defaultInsideDhakaRate', 'defaultOutsideDhakaRate', 'defaultEstimatedDays',
         'quantityFreeShippingEnabled', 'minItemsForFreeShipping',
         'codChargeBps',
+        'doubleOrderBlockEnabled', 'doubleOrderWindowHours', 'doubleOrderSameProductOnly',
     ];
     const $set: any = {};
     for (const k of allowed) if (payload[k] !== undefined) $set[k] = payload[k];

@@ -9,10 +9,12 @@ import BusinessSettings from './BusinessSettings';
 import StoreSettings from './StoreSettings';
 import AccountSettings from './AccountSettings';
 import PaymentSettings from './PaymentSettings';
+import CourierSettings from './CourierSettings';
 
 /**
- * Settings — business numbers first (courier COD charge, delivery charge), then the
- * payment methods offered at checkout (super admin only), then the store's brand /
+ * Settings — business numbers first (courier COD charge, delivery charge, double-order
+ * block), then the Steadfast keys and the payment methods offered at checkout (super
+ * admin only), then the store's brand /
  * identity / SEO, then the signed-in admin's own account.
  * Every card saves on its own, so changing one never re-saves another.
  */
@@ -34,6 +36,16 @@ export default function SettingsPage() {
                 >
                     <BusinessSettings />
                 </SettingsSection>
+
+                {isSuperadmin && (
+                    <SettingsSection
+                        id="courier"
+                        title="Courier"
+                        description="Connect Steadfast to send parcels from the dashboard. Only the super admin can change this."
+                    >
+                        <CourierSettings />
+                    </SettingsSection>
+                )}
 
                 {isSuperadmin && (
                     <SettingsSection

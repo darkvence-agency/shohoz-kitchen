@@ -9,7 +9,7 @@ import { Coupon } from '../coupon/coupon.model';
 import AppError from '../../utils/AppError';
 import QueryBuilder from '../../utils/QueryBuilder';
 import { notifyOrderToWhatsApp } from '../../utils/whatsappNotify';
-import { computeShippingCost, isDeliveryArea, ShippingLine } from '../shipping/shipping.service';
+import { computeShippingCost, getSettings as getShippingSettings, isDeliveryArea, ShippingLine } from '../shipping/shipping.service';
 import { logStockMovements, variantOf, StockMovementInput } from '../inventory/inventory.ledger';
 import { normalizePhone, phonePattern } from '../fraud/fraud.rules';
 
@@ -294,6 +294,34 @@ export type RepeatToday = {
 };
 
 /**
+ * Double-order block (Settings → Business): refuses a storefront order when the same
+ * phone already placed one inside the window, with one of the same products unless the
+ * setting asks for any order. Statuses in REPEAT_IGNORES do not count, so a customer
+ * whose order was cancelled can order again. Dashboard orders never come here.
+ */
+async function assertNotDoubleOrder(rawPhone: unknown, productIds: unknown[]): Promise<void> {
+    const settings = await getShippingSettings();
+    if (!settings?.doubleOrderBlockEnabled) return;
+    const phone = normalizePhone(rawPhone);
+    if (!phone) return;
+    const hours = Number(settings.doubleOrderWindowHours) || 24;
+    const filter: Record<string, unknown> = {
+        'shippingAddress.phone': { $regex: phonePattern(phone) },
+        createdAt: { $gte: new Date(Date.now() - hours * 60 * 60 * 1000) },
+        status: { $nin: REPEAT_IGNORES },
+    };
+    const ids = productIds.map(String).filter((id) => Types.ObjectId.isValid(id));
+    if (settings.doubleOrderSameProductOnly !== false) {
+        if (!ids.length) return;
+        filter['items.product'] = { $in: ids };
+    }
+    if (await Order.exists(filter)) {
+        const what = settings.doubleOrderSameProductOnly !== false ? 'এই পণ্যের একটি অর্ডার' : 'একটি অর্ডার';
+        throw new AppError(409, `এই নম্বর থেকে গত ${hours} ঘণ্টার মধ্যে ${what} আগেই নেওয়া হয়েছে। নতুন করে কিছু লাগলে আমাদের কল করুন।`);
+    }
+}
+
+/**
  * Which of `rows` share a phone with another order placed today, keyed by order id.
  * One read of today's orders (a small set), grouped by the phone as the courier sees
  * it — "01712-345678", "+8801712345678" and "8801712345678" are one customer.
@@ -424,6 +452,7 @@ const OrderService = {
         const { items, shippingAddress, paymentMethod, paymentDetails, couponCode, note, zoneId, deliveryArea } = payload;
         const override = opts.allowPriceOverride === true;
         const area = isDeliveryArea(deliveryArea) ? deliveryArea : undefined;
+        if (!opts.adminId) await assertNotDoubleOrder(shippingAddress?.phone, (items || []).map((i: any) => i?.product));
 
         // Get product details and calculate totals
         let subtotal = 0;
@@ -763,6 +792,8 @@ const OrderService = {
         if (!phone || !fullName) {
             throw new AppError(400, 'Full name and phone number are required for checkout');
         }
+        // Before an account is made for the guest: a blocked order should leave nothing behind.
+        await assertNotDoubleOrder(phone, (payload.items || []).map((i: any) => i?.product));
 
         // Auto-generate guest email from phone if not provided
         const guestEmail = email || `${phone.replace(/\s+/g, '')}@guest.shohozkitchen.com`;

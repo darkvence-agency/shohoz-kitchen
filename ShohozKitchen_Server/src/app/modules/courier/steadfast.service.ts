@@ -1,28 +1,34 @@
 import config from '../../config';
 import AppError from '../../utils/AppError';
 import { fetchWithTimeout } from '../../utils/fetchWithTimeout';
+import { getSteadfastCredentials } from './courierCredentials';
 
 // ── Steadfast Courier (Packzy) API wrapper ───────────────────────────
 // Docs: https://docs.google.com/document/d/1Pn... (Steadfast merchant API / Packzy)
-// Every request needs both `Api-Key` and `Secret-Key` headers.
+// Every request needs both `Api-Key` and `Secret-Key` headers. The keys are read per
+// request (Settings → Courier, else the server's), so a change applies at once.
 
-const { api_key, secret_key, base_url } = config.steadfast;
+const { base_url } = config.steadfast;
 
-function ensureConfigured(): void {
-    if (!api_key || !secret_key) {
-        throw new AppError(
-            503,
-            'Steadfast courier is not configured. Add STEADFAST_API_KEY and STEADFAST_SECRET_KEY to the server .env, then restart.'
-        );
-    }
-}
+type Keys = { apiKey: string; secretKey: string };
 
-const headers = () => ({
+const keyHeaders = ({ apiKey, secretKey }: Keys) => ({
     'Content-Type': 'application/json',
     Accept: 'application/json',
-    'Api-Key': api_key,
-    'Secret-Key': secret_key,
+    'Api-Key': apiKey,
+    'Secret-Key': secretKey,
 });
+
+/** Headers with the keys in use now; a 503 when none are set anywhere. */
+async function headers() {
+    const creds = await getSteadfastCredentials();
+    if (!creds.apiKey || !creds.secretKey) {
+        throw new AppError(503, 'Steadfast courier is not connected. Add its API key and secret key under Settings → Courier.');
+    }
+    return keyHeaders(creds);
+}
+
+const AUTH_HINT = ' — check the API key and secret key under Settings → Courier, and that your Steadfast (Packzy) merchant account is approved for API orders.';
 
 export interface CreateConsignmentInput {
     invoice: string;          // unique per parcel: order ID + package id tail (e.g. SK-0050-ab12c; older orders KM-0001-ab12c)
@@ -36,10 +42,9 @@ export interface CreateConsignmentInput {
 const SteadfastService = {
     // POST /create_order → { status, message, consignment: { consignment_id, tracking_code, status, ... } }
     async createConsignment(input: CreateConsignmentInput) {
-        ensureConfigured();
         const res = await fetchWithTimeout(`${base_url}/create_order`, {
             method: 'POST',
-            headers: headers(),
+            headers: await headers(),
             body: JSON.stringify({
                 invoice: input.invoice,
                 recipient_name: input.recipientName,
@@ -54,9 +59,7 @@ const SteadfastService = {
             // Never forward Steadfast's own HTTP status to our client — a courier-side
             // 401/403 would otherwise make the browser think the admin's session expired
             // and log them out. Upstream failures are always a 502 Bad Gateway for us.
-            const authHint = (res.status === 401 || res.status === 403)
-                ? ' — verify your STEADFAST_API_KEY / STEADFAST_SECRET_KEY are correct and that your Steadfast (Packzy) merchant account is approved for API order creation.'
-                : '';
+            const authHint = (res.status === 401 || res.status === 403) ? AUTH_HINT : '';
             throw new AppError(502, `Steadfast (HTTP ${res.status}): ${data?.message || 'failed to create the consignment.'}${authHint}`);
         }
         return data.consignment as {
@@ -70,9 +73,8 @@ const SteadfastService = {
 
     // GET /status_by_trackingcode/{code} → { status, delivery_status }
     async getStatusByTrackingCode(trackingCode: string) {
-        ensureConfigured();
         const res = await fetchWithTimeout(`${base_url}/status_by_trackingcode/${encodeURIComponent(trackingCode)}`, {
-            headers: headers(),
+            headers: await headers(),
         });
         const data: any = await res.json().catch(() => ({}));
         if (!res.ok) throw new AppError(502, `Steadfast (HTTP ${res.status}): ${data?.message || 'failed to fetch status.'}`);
@@ -81,8 +83,7 @@ const SteadfastService = {
 
     // GET /status_by_cid/{consignment_id}
     async getStatusByCid(cid: string) {
-        ensureConfigured();
-        const res = await fetchWithTimeout(`${base_url}/status_by_cid/${encodeURIComponent(cid)}`, { headers: headers() });
+        const res = await fetchWithTimeout(`${base_url}/status_by_cid/${encodeURIComponent(cid)}`, { headers: await headers() });
         const data: any = await res.json().catch(() => ({}));
         if (!res.ok) throw new AppError(502, `Steadfast (HTTP ${res.status}): ${data?.message || 'failed to fetch status.'}`);
         return data as { status: number; delivery_status: string };
@@ -95,8 +96,7 @@ const SteadfastService = {
     // booking — it cannot adopt the first one. Anything but a clear status reads as
     // "not there"; a network failure throws, so the caller can refuse to guess.
     async findByInvoice(invoice: string): Promise<{ found: boolean; deliveryStatus: string }> {
-        ensureConfigured();
-        const res = await fetchWithTimeout(`${base_url}/status_by_invoice/${encodeURIComponent(invoice)}`, { headers: headers() });
+        const res = await fetchWithTimeout(`${base_url}/status_by_invoice/${encodeURIComponent(invoice)}`, { headers: await headers() });
         const data: any = await res.json().catch(() => ({}));
         const deliveryStatus = typeof data?.delivery_status === 'string' ? data.delivery_status.trim() : '';
         const okStatus = data?.status === undefined || Number(data.status) === 200;
@@ -104,11 +104,14 @@ const SteadfastService = {
     },
 
     // GET /get_balance → { status, current_balance }
-    async getBalance() {
-        ensureConfigured();
-        const res = await fetchWithTimeout(`${base_url}/get_balance`, { headers: headers() });
+    // `keys` checks keys that are not saved yet: Settings → Courier tries them first.
+    async getBalance(keys?: Keys) {
+        const res = await fetchWithTimeout(`${base_url}/get_balance`, { headers: keys ? keyHeaders(keys) : await headers() });
         const data: any = await res.json().catch(() => ({}));
-        if (!res.ok) throw new AppError(502, `Steadfast (HTTP ${res.status}): ${data?.message || 'failed to fetch balance.'}`);
+        if (!res.ok) {
+            const authHint = (res.status === 401 || res.status === 403) ? AUTH_HINT : '';
+            throw new AppError(502, `Steadfast (HTTP ${res.status}): ${data?.message || 'failed to fetch balance.'}${authHint}`);
+        }
         return data as { status: number; current_balance: number };
     },
 
@@ -119,7 +122,6 @@ const SteadfastService = {
     // Portal ids look like "SFC-31801786"; the API may want the bare number, so we
     // try each candidate spelling and stop at the first one Steadfast recognises.
     async getPayment(paymentId: string): Promise<{ id: string; data: any }> {
-        ensureConfigured();
         const input = String(paymentId || '').trim();
         const digits = input.replace(/^SFC-?/i, '');
         const candidates = Array.from(new Set([digits, input].filter(Boolean)));
@@ -130,7 +132,7 @@ const SteadfastService = {
             let res: Response;
             try {
                 res = await fetchWithTimeout(`${base_url}/payments/${encodeURIComponent(id)}`, {
-                    headers: headers(),
+                    headers: await headers(),
                     signal: AbortSignal.timeout(20000),
                 });
             } catch (e: any) {
@@ -154,7 +156,7 @@ const SteadfastService = {
         }
         // Never forward Steadfast's own 401/403 — the browser would read it as our session expiring.
         const authHint = (lastStatus === 401 || lastStatus === 403)
-            ? ' Check STEADFAST_API_KEY / STEADFAST_SECRET_KEY on the server.'
+            ? ' Check the API key and secret key under Settings → Courier.'
             : '';
         throw new AppError(502, `Steadfast (HTTP ${lastStatus}): ${lastMessage || 'could not fetch that payment.'}${authHint}`);
     },
