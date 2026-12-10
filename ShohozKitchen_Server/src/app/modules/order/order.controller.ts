@@ -53,7 +53,7 @@ const OrderController = {
 
     create: catchAsync(async (req: Request, res: Response) => {
         await checkCheckoutPayment(req.body);
-        const order = await OrderService.createOrder(req.user!.userId, req.body);
+        const order = await OrderService.createOrder(req.user!.userId, req.body, { customerIp: req.ip });
         sendResponse(res, { statusCode: 201, success: true, message: 'Order placed successfully', data: order });
     }),
 
@@ -120,7 +120,7 @@ const OrderController = {
 
     guestCheckout: catchAsync(async (req: Request, res: Response) => {
         await checkCheckoutPayment(req.body);
-        const result = await OrderService.createGuestOrder(req.body);
+        const result = await OrderService.createGuestOrder(req.body, req.ip);
         const message = result.isNewUser
             ? 'Order placed successfully! An account has been created and you are now logged in. Use "Forgot password" to set a login password for next time.'
             : 'Order placed successfully!';

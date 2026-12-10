@@ -20,6 +20,7 @@ import {
     TH, TD, TR, EmptyRow, SkeletonRows, RowMenu, Modal, TEXTAREA, taka, fmtDateTime, cx, type Tone,
 } from '@/components/admin/ui';
 import PrintOrdersModal, { type PrintJob, type PrintKind } from '@/components/admin/print/PrintOrdersModal';
+import OrderSourceChip, { orderSourceLabel } from '@/components/admin/orders/OrderSourceChip';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/redux/store';
 
@@ -103,6 +104,7 @@ function OrdersPageInner() {
     );
     const [paymentFilter, setPaymentFilter] = useState('all');
     const [productFilter, setProductFilter] = useState('all');
+    const [sourceFilter, setSourceFilter] = useState('all');
     const [visible, setVisible] = useState(PAGE_SIZE);
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [bulkStatus, setBulkStatus] = useState('');
@@ -117,6 +119,7 @@ function OrdersPageInner() {
         status: statusFilter !== 'all' ? statusFilter : undefined,
         paymentStatus: paymentFilter !== 'all' ? paymentFilter : undefined,
         'items.product': productFilter !== 'all' ? productFilter : undefined,
+        source: sourceFilter !== 'all' ? sourceFilter : undefined,
         searchTerm: q || undefined,
     });
     const { data: statsData } = useGetOrderStatsQuery({});
@@ -156,7 +159,7 @@ function OrdersPageInner() {
 
     const exportOrdersCsv = (list: any[], suffix: string) => {
         if (!list.length) { toast.error('No orders to export'); return; }
-        const headers = ['Order No', 'Parcel', 'Customer', 'Phone', 'Items', 'Total', 'Paid', 'Due', 'Payment Method', 'Payment Status', 'Status', 'Placed'];
+        const headers = ['Order No', 'Parcel', 'Customer', 'Phone', 'Items', 'Total', 'Paid', 'Due', 'Payment Method', 'Payment Status', 'Status', 'Placed', 'Source'];
         const escapeCell = (val: any) => {
             const s = String(val ?? '');
             return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -170,6 +173,7 @@ function OrdersPageInner() {
                 PAYMENT[o.paymentStatus]?.label || o.paymentStatus || '',
                 getStatusConfig(o.status).label,
                 o.createdAt ? new Date(o.createdAt).toLocaleString() : '',
+                orderSourceLabel(o),
             ];
         });
         const csv = [headers, ...rows].map((r) => r.map(escapeCell).join(',')).join('\n');
@@ -284,6 +288,8 @@ function OrdersPageInner() {
                     options={[{ value: 'all', label: 'All payments' }, ...PAYMENT_OPTIONS]} />
                 <SelectPill ariaLabel="Product" className="sm:w-56" value={productFilter} onChange={(v) => { setProductFilter(v); resetPage(); }}
                     options={[{ value: 'all', label: 'All products' }, ...products.map((p) => ({ value: p._id, label: p.name }))]} />
+                <SelectPill ariaLabel="Source" className="sm:w-44" value={sourceFilter} onChange={(v) => { setSourceFilter(v); resetPage(); }}
+                    options={[{ value: 'all', label: 'All sources' }, { value: 'storefront', label: 'Website orders' }, { value: 'admin', label: 'Admin orders' }]} />
             </FilterBar>
 
             {/* Bulk action bar */}
@@ -363,6 +369,7 @@ function OrdersPageInner() {
                                     <td className={TD}>
                                         <Link href={`/dashboard/admin/orders/${o._id}`} className="font-semibold text-gray-900 hover:text-[var(--color-primary)]">{o.orderId}</Link>
                                         <p className="mt-0.5 text-xs text-gray-400" title="Steadfast consignment">{parcelId(o) || 'Not booked'}</p>
+                                        <OrderSourceChip order={o} className="mt-1" />
                                         <RepeatTodayChip info={o.repeatToday} />
                                     </td>
                                     <td className={TD}>
@@ -421,6 +428,7 @@ function OrdersPageInner() {
                                         <div className="min-w-0">
                                             <Link href={`/dashboard/admin/orders/${o._id}`} className="font-semibold text-gray-900">{o.orderId}</Link>
                                             <p className="text-xs text-gray-400">{fmtDateTime(o.createdAt)}</p>
+                                            <OrderSourceChip order={o} className="mt-1" />
                                             <RepeatTodayChip info={o.repeatToday} />
                                         </div>
                                     </div>

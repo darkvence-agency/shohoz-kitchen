@@ -24,8 +24,11 @@ import {
     FiExternalLink,
     FiRefreshCw,
     FiX,
-    FiAlertCircle
+    FiAlertCircle,
+    FiGlobe,
+    FiSlash
 } from 'react-icons/fi';
+import { useBlockFromOrderMutation } from '@/redux/api/blocklistApi';
 import {
     useGetAdminOrderByIdQuery,
     useUpdateOrderStatusMutation,
@@ -47,6 +50,7 @@ import { downloadInvoicePdf } from '@/lib/downloadInvoice';
 import FraudOrderBanner from '../../fraud-check/FraudOrderBanner';
 import PrintOrdersModal, { type PrintKind } from '@/components/admin/print/PrintOrdersModal';
 import EditOrderModal from '@/components/admin/orders/EditOrderModal';
+import OrderSourceChip from '@/components/admin/orders/OrderSourceChip';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/redux/store';
 
@@ -158,6 +162,58 @@ function steadfastPayload(order: CourierOrder, pkg: OrderPackage) {
         codAmount: codFor(order, pkg),
         note: order.note || '',
     };
+}
+
+/**
+ * Block this order's customer from ordering on the website again: the phone, and the IP
+ * the order came from when there is one. Admins only; the server checks it again.
+ */
+function BlockCustomer({ order }: { order: { _id: string; customerIp?: string; shippingAddress?: { phone?: string } } }) {
+    const [open, setOpen] = useState(false);
+    const [phone, setPhone] = useState(true);
+    const [ip, setIp] = useState(false);
+    const [reason, setReason] = useState('');
+    const [block, { isLoading }] = useBlockFromOrderMutation();
+
+    const onBlock = async () => {
+        try {
+            const res = await block({ orderId: order._id, phone, ip, reason: reason.trim() || undefined }).unwrap();
+            const skipped = res.data?.skipped?.length ? ` · skipped: ${res.data.skipped.join(', ')}` : '';
+            toast.success(`${res.message || 'Blocked'}${skipped}`, { duration: 6000 });
+            setOpen(false);
+        } catch (err) {
+            toast.error((err as { data?: { message?: string } })?.data?.message || 'Could not block this customer');
+        }
+    };
+
+    if (!open) {
+        return (
+            <button type="button" onClick={() => setOpen(true)}
+                className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:underline">
+                <FiSlash size={13} /> Block this customer
+            </button>
+        );
+    }
+    return (
+        <div className="mt-4 space-y-2 rounded-md border border-red-100 bg-red-50/50 p-3 text-sm">
+            <p className="font-semibold text-gray-800">Stop website orders from</p>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={phone} onChange={(e) => setPhone(e.target.checked)} /> Phone {order.shippingAddress?.phone}</label>
+            <label className={`flex items-center gap-2 ${order.customerIp ? '' : 'text-gray-400'}`}>
+                <input type="checkbox" checked={ip} disabled={!order.customerIp} onChange={(e) => setIp(e.target.checked)} />
+                IP {order.customerIp || '(not recorded on this order)'}
+            </label>
+            {ip && <p className="text-xs text-amber-700">Others on the same mobile network may share this IP and be blocked too.</p>}
+            <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="Reason (optional)"
+                className="w-full rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-red-300" />
+            <div className="flex gap-2 pt-1">
+                <button type="button" onClick={onBlock} disabled={isLoading || (!phone && !ip)}
+                    className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50">
+                    {isLoading ? 'Blocking…' : 'Block'}
+                </button>
+                <button type="button" onClick={() => setOpen(false)} className="rounded-md px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-100">Cancel</button>
+            </div>
+        </div>
+    );
 }
 
 /** Confirmation before a real Steadfast consignment is created. */
@@ -416,6 +472,7 @@ export default function OrderDetailsPage() {
                         <div className="flex items-center gap-3">
                             <h1 className="text-2xl font-bold text-gray-800">{order.orderId || order.orderNumber}</h1>
                             <StatusBadge status={order.status} />
+                            <OrderSourceChip order={order} />
                         </div>
                         <p className="text-sm text-gray-500 mt-1 flex items-center gap-2">
                             <FiCalendar size={14} />
@@ -648,7 +705,14 @@ export default function OrderDetailsPage() {
                                     <FiPhone size={14} />
                                     <span>{order.user?.phone || order.shippingAddress?.phone || 'N/A'}</span>
                                 </div>
+                                {order.customerIp && (
+                                    <div className="flex items-center gap-3 text-sm text-gray-600" title="The address this website order was placed from">
+                                        <FiGlobe size={14} />
+                                        <span className="font-mono">{order.customerIp}</span>
+                                    </div>
+                                )}
                             </div>
+                            {!isEditor && <BlockCustomer order={order} />}
                         </div>
                     </div>
 

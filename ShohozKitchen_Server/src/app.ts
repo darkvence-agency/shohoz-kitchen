@@ -45,6 +45,8 @@ import { TransferRoutes } from './app/modules/transfer/transfer.routes';
 import { ExpenseRoutes } from './app/modules/expense/expense.routes';
 import { InvestorRoutes } from './app/modules/investor/investor.routes';
 import { AccountsRoutes } from './app/modules/accounts/accounts.routes';
+import { ReturnBagRoutes } from './app/modules/returnBag/returnBag.routes';
+import { BlocklistRoutes } from './app/modules/blocklist/blocklist.routes';
 
 const app: Application = express();
 
@@ -147,6 +149,8 @@ app.use('/api/notifications', NotificationRoutes);
 app.use('/api/activity-logs', ActivityLogRoutes);
 app.use('/api/newsletter', NewsletterRoutes);
 app.use('/api/courier', CourierRoutes);
+app.use('/api/return-bags', ReturnBagRoutes);
+app.use('/api/blocklist', BlocklistRoutes);
 app.use('/api/assistant', AssistantRoutes);
 app.use('/api/units', UnitRoutes);
 app.use('/api/dashboard', DashboardRoutes);

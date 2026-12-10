@@ -49,7 +49,7 @@ const TABS: { key: TabKey; label: string; group: string; about: string }[] = [
     { key: 'in_transit', label: 'In transit', group: 'With courier', about: 'On the way to the customer. Parcels shipped by hand, without a Steadfast booking, are here too.' },
     { key: 'on_hold', label: 'On hold', group: 'With courier', about: 'The courier is holding these — usually the customer could not be reached. Call them.' },
     { key: 'delivered', label: 'Delivered', group: 'Finished', about: 'Delivered to the customer. Cash on delivery is marked paid automatically.' },
-    { key: 'returned', label: 'Returned', group: 'Finished', about: 'Came back from the courier. Any marked “Confirm return” still has to be closed on its order.' },
+    { key: 'returned', label: 'Returned', group: 'Finished', about: 'Came back from the courier. Any marked “Confirm return” is closed by scanning the parcel into a bag on Return bag entry when it arrives.' },
     { key: 'cancelled', label: 'Cancelled', group: 'Finished', about: 'Cancelled before reaching a courier.' },
     { key: 'all', label: 'All', group: 'Everything', about: 'Every parcel, newest first.' },
 ];
@@ -192,7 +192,7 @@ export default function CourierPage() {
     const action = (p: ICourierPackage) => {
         if (p.attention === 'confirm_return') {
             return (
-                <Link href={`/dashboard/admin/orders/${p.orderId}`} className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100">
+                <Link href="/dashboard/admin/courier/return-bags" title="Scan the parcel into a return bag when it arrives" className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100">
                     <LuUndo2 size={13} /> Confirm return
                 </Link>
             );

@@ -12,6 +12,7 @@ import { notifyOrderToWhatsApp } from '../../utils/whatsappNotify';
 import { computeShippingCost, getSettings as getShippingSettings, isDeliveryArea, ShippingLine } from '../shipping/shipping.service';
 import { logStockMovements, variantOf, StockMovementInput } from '../inventory/inventory.ledger';
 import { normalizePhone, phonePattern } from '../fraud/fraud.rules';
+import BlocklistService, { normalizeIp } from '../blocklist/blocklist.service';
 
 /**
  * Options only the dashboard's "New order" passes to createOrder. Checkout and guest
@@ -22,6 +23,8 @@ export interface CreateOrderOptions {
     allowPriceOverride?: boolean;
     /** The staff member placing the order: stored as createdBy, and the order's source is 'admin'. */
     adminId?: string;
+    /** Where a website order came from (req.ip), checked against the block list and saved. */
+    customerIp?: string;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -401,9 +404,16 @@ const OrderService = {
      * same order placed again by mistake, so staff see it before booking.
      */
     async getAllOrders(query: Record<string, unknown>) {
+        // ?source=admin → orders staff took in the dashboard; ?source=storefront → the
+        // rest, including orders from before the field existed (they have none).
+        const { source, ...rest } = query;
+        const bySource = source === 'admin' ? { source: 'admin' } : source === 'storefront' ? { source: { $ne: 'admin' } } : {};
         const orderQuery = new QueryBuilder(
-            Order.find().populate('user', 'firstName lastName email phone').populate('items.product', 'name thumbnail'),
-            query
+            Order.find(bySource)
+                .populate('user', 'firstName lastName email phone')
+                .populate('items.product', 'name thumbnail')
+                .populate('createdBy', 'firstName lastName'),
+            rest
         )
             // Admin search box: match by order number, customer name or phone.
             .search(['orderId', 'shippingAddress.fullName', 'shippingAddress.phone'])
@@ -439,9 +449,12 @@ const OrderService = {
         const filter: any = { _id: id };
         if (userId) filter.user = userId; // non-admin can only see their own
 
+        // Staff also see the IP a website order came from (for the block list).
         const order = await Order.findOne(filter)
+            .select(userId ? '' : '+customerIp')
             .populate('user', 'firstName lastName email phone')
-            .populate('items.product', 'name thumbnail slug price');
+            .populate('items.product', 'name thumbnail slug price')
+            .populate('createdBy', 'firstName lastName');
         if (!order) throw new AppError(404, 'Order not found');
         // A customer reading their own order gets no staff notes.
         return userId ? withoutStaffNotes(order) : order;
@@ -452,7 +465,10 @@ const OrderService = {
         const { items, shippingAddress, paymentMethod, paymentDetails, couponCode, note, zoneId, deliveryArea } = payload;
         const override = opts.allowPriceOverride === true;
         const area = isDeliveryArea(deliveryArea) ? deliveryArea : undefined;
-        if (!opts.adminId) await assertNotDoubleOrder(shippingAddress?.phone, (items || []).map((i: any) => i?.product));
+        if (!opts.adminId) {
+            await BlocklistService.assertNotBlocked(shippingAddress?.phone, opts.customerIp);
+            await assertNotDoubleOrder(shippingAddress?.phone, (items || []).map((i: any) => i?.product));
+        }
 
         // Get product details and calculate totals
         let subtotal = 0;
@@ -640,6 +656,7 @@ const OrderService = {
             timeline: [{ status: 'pending', note: 'Order placed successfully' }],
             source: opts.adminId ? 'admin' : 'storefront',
             createdBy: opts.adminId || undefined,
+            customerIp: opts.adminId ? '' : normalizeIp(opts.customerIp),
         };
         let order;
         try {
@@ -785,7 +802,7 @@ const OrderService = {
     },
 
     // ── Guest checkout: auto-create user + place order ────────────────
-    async createGuestOrder(payload: any) {
+    async createGuestOrder(payload: any, customerIp?: string) {
         const { shippingAddress, password } = payload;
         const { fullName, email, phone } = shippingAddress;
 
@@ -793,6 +810,7 @@ const OrderService = {
             throw new AppError(400, 'Full name and phone number are required for checkout');
         }
         // Before an account is made for the guest: a blocked order should leave nothing behind.
+        await BlocklistService.assertNotBlocked(phone, customerIp);
         await assertNotDoubleOrder(phone, (payload.items || []).map((i: any) => i?.product));
 
         // Auto-generate guest email from phone if not provided
@@ -828,7 +846,7 @@ const OrderService = {
         }
 
         // Now create order using the existing createOrder method
-        const order = await this.createOrder(user._id!.toString(), payload);
+        const order = await this.createOrder(user._id!.toString(), payload, { customerIp });
 
         // Generate token for auto-login
         const jwt = require('jsonwebtoken');
@@ -1461,6 +1479,89 @@ const OrderService = {
     // Idempotent.
     // On reverse: if it was settled, pull back from (available if released, else held) + total,
     // log a 'reversal'; if still pending, just remove from pending.
+    /**
+     * A parcel the courier brought back was scanned into a return bag: the package becomes
+     * `returned` and its goods go back into stock. The change is claimed atomically on the
+     * package's status, so the same parcel scanned twice (or into two bags at once) is
+     * restocked once only. A package that was already cancelled here had its stock put back
+     * by the cancel, so it is marked returned without restocking again.
+     */
+    async receiveReturnedPackage(orderId: unknown, packageId: unknown, actorId: string, note: string) {
+        const order: any = await Order.findById(orderId);
+        if (!order) throw new AppError(404, 'Order not found');
+        const pkg = order.packages.id(packageId);
+        if (!pkg) throw new AppError(404, 'Parcel not found in this order');
+
+        const prevStatus: string = pkg.status;
+        if (prevStatus === 'returned' || prevStatus === 'refunded') {
+            throw new AppError(409, `${order.orderId} is already marked ${prevStatus}.`);
+        }
+        if (prevStatus === 'delivered') {
+            throw new AppError(409, `${order.orderId} was delivered. A customer sending it back is a return request (Returns page), not a courier return.`);
+        }
+        if (!pkg.consignmentId && !pkg.trackingNumber && !['shipped', 'on_the_way', 'out_for_delivery', 'delivery_attempt', 'cancelled'].includes(prevStatus)) {
+            throw new AppError(409, `${order.orderId} never went to the courier (it is ${prevStatus.replace(/_/g, ' ')}), so it cannot come back as a return.`);
+        }
+
+        const claimed = await Order.updateOne(
+            { _id: order._id, packages: { $elemMatch: { _id: pkg._id, status: prevStatus } } },
+            { $set: { 'packages.$.status': 'returned' } },
+        );
+        if (!claimed.modifiedCount) throw new AppError(409, `${order.orderId} was changed just now. Scan it again.`);
+
+        const actor = await User.findById(actorId).select('firstName lastName email role').lean();
+        const actorName = actor ? [actor.firstName, actor.lastName].filter(Boolean).join(' ').trim() || actor.email || '' : '';
+        const now = new Date();
+
+        const prevOrderStatus = order.status;
+        pkg.status = 'returned';
+        pkg.timeline.push({ status: 'returned', note, actor: actorId, actorName, createdAt: now });
+        order.status = computeOrderStatus(order.packages) as any;
+        order.timeline.push({ status: order.status, note, actor: actorId, actorName, createdAt: now } as any);
+        try {
+            await order.save();
+        } catch (err) {
+            await Order.updateOne(
+                { _id: order._id, packages: { $elemMatch: { _id: pkg._id, status: 'returned' } } },
+                { $set: { 'packages.$.status': prevStatus } },
+            ).catch(() => {});
+            throw err;
+        }
+
+        // Stock comes back after the save, as on a cancel, so a failed save never restocks.
+        const restocked = prevStatus !== 'cancelled';
+        if (restocked) {
+            const ids = new Set((pkg.itemIds || []).map((x: any) => String(x)));
+            // A lone package with no itemIds (older data) is the whole order.
+            const whole = !ids.size && order.packages.length === 1;
+            const lines = (order.items || []).filter((it: any) => whole || ids.has(String(it._id)));
+            const ledger: (StockMovementInput | null)[] = [];
+            for (const it of lines) {
+                const after = await restockLine(it);
+                ledger.push(restockEntry(order, it, after, 'return', `Order ${order.orderId || order._id} came back from the courier`, actorId));
+            }
+            logMovements(ledger);
+        }
+
+        await closeFraudFlag(order._id, order.status, actorId);
+
+        try {
+            const { ActivityLogService } = require('../activityLog/activityLog.service');
+            ActivityLogService.logActivity({
+                actor: actorId,
+                actorName,
+                action: 'order_status_returned',
+                target: `Order:${order.orderId || order._id}`,
+                meta: { orderId: String(order._id), orderNo: order.orderId || '', from: prevOrderStatus, to: order.status, role: actor?.role || '', total: order.total ?? 0 },
+            }).catch(() => {});
+        } catch {
+            // never block a scan
+        }
+
+        return { order, pkg, prevStatus, restocked };
+    },
+
+
     async cancelOrder(id: string, userId: string) {
         const order = await Order.findOne({ _id: id, user: userId });
         if (!order) throw new AppError(404, 'Order not found');

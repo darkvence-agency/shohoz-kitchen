@@ -127,6 +127,9 @@ const orderSchema = new Schema(
         // Where the order came from. Orders placed before this field existed read as
         // 'storefront'; which of them staff took by phone can no longer be told.
         source: { type: String, enum: ['storefront', 'admin'], default: 'storefront' },
+        // The address a website order was placed from, for the block list. Staff only:
+        // left out of every query unless asked for with select('+customerIp').
+        customerIp: { type: String, default: '', select: false },
         createdBy: { type: Schema.Types.ObjectId, ref: 'User' }, // the staff member, on 'admin' orders
     },
     { timestamps: true, toJSON: { virtuals: true } }

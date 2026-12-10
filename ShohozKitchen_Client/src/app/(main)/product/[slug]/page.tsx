@@ -14,12 +14,14 @@ import {
     FiStar, FiX, FiZoomIn, FiCopy, FiShare2, FiDownload,
     FiChevronUp, FiChevronDown, FiMessageSquare,
     FiEye, FiChevronRight, FiChevronLeft, FiSend,
-    FiTruck, FiDollarSign, FiRefreshCw, FiShield, FiClock
+    FiTruck, FiDollarSign, FiRefreshCw, FiShield, FiClock, FiPhone
 } from 'react-icons/fi';
 import { useGetProductBySlugQuery, useGetRelatedProductsQuery, useIncrementProductStatMutation } from '@/redux/api/productApi';
 import { trackViewItem } from '@/lib/marketing';
 import { useGetProductReviewsQuery, useCreateReviewMutation, useCanReviewQuery } from '@/redux/api/reviewApi';
 import { useGetShippingSettingsQuery } from '@/redux/api/shippingApi';
+import { useGetSiteContentQuery } from '@/redux/api/siteContentApi';
+import { resolveContactChannels } from '@/utils/contactLinks';
 import { useAppDispatch, useAppSelector } from '@/redux';
 import { addToCart, clearCart } from '@/redux/slices/cartSlice';
 import { useCreateInquiryMutation } from '@/redux/api/inquiryApi';
@@ -130,6 +132,9 @@ export default function ProductDetailsPage() {
     // Delivery charges shown in the Delivery Options box: this product's own charge,
     // or — when it has none — the site-wide rate from Admin → Settings → Business.
     const { data: shipSettings } = useGetShippingSettingsQuery();
+    // The shop's phone (Contact Info) for "call to order"; the button hides without one.
+    const { data: siteContent } = useGetSiteContentQuery({});
+    const { phone: contactPhone, phoneHref: callHref } = resolveContactChannels(siteContent?.data);
     const insideCharge = Number(product?.shippingConfig?.insideDhakaCost) || (shipSettings?.defaultInsideDhakaRate ?? 60);
     const { data: reviewsData } = useGetProductReviewsQuery({ productId: product?._id }, { skip: !product?._id });
     const reviews = reviewsData?.data || [];
@@ -670,6 +675,13 @@ export default function ProductDetailsPage() {
                                     {displayStock === 0 ? 'Out of Stock' : 'Buy Now'}
                                 </button>
                             </div>
+                            {/* Order by phone: opens the dialer (number from Admin → Site Content → Contact Info) */}
+                            {callHref && (
+                                <a href={callHref} aria-label={`Call ${contactPhone} to order`}
+                                    style={{ marginTop: '10px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', border: '1.5px solid var(--color-primary)', color: 'var(--color-primary)', background: '#fff', fontWeight: 700, fontSize: '14px', borderRadius: '4px', textDecoration: 'none' }}>
+                                    <FiPhone size={16} /> কল করে অর্ডার করুন <span style={{ fontWeight: 600, opacity: 0.8 }}>{contactPhone}</span>
+                                </a>
+                            )}
                         </div>
 
                         {/* ════ COLUMN 3 — Delivery / Support (~23%) ════ */}

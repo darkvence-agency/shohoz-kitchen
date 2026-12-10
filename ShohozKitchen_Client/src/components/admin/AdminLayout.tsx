@@ -7,12 +7,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { IconType } from 'react-icons';
 import {
     LuLayoutDashboard, LuPackage, LuLayoutGrid, LuRuler, LuTags,
-    LuUsers, LuUserCheck, LuShoppingCart, LuChartColumn, LuStar, LuTicketPercent, LuUndo2, LuShieldAlert,
+    LuUsers, LuUserCheck, LuShoppingCart, LuChartColumn, LuStar, LuTicketPercent, LuUndo2, LuShieldAlert, LuBan,
     LuStore, LuTruck, LuWarehouse, LuBoxes, LuArrowLeftRight,
     LuReceipt, LuHandCoins, LuWallet, LuSettings, LuActivity,
     LuZap, LuCreditCard, LuLayoutTemplate, LuUser, LuUserCog, LuShield,
     LuMessageSquare, LuChartLine, LuTarget, LuSearch, LuGlobe,
-    LuPanelLeft, LuChevronRight, LuLogOut, LuX,
+    LuPanelLeft, LuChevronRight, LuLogOut, LuX, LuScanBarcode, LuScanLine,
 } from 'react-icons/lu';
 import NotificationBell from '@/components/notifications/NotificationBell';
 import { SiteMark } from '@/components/shared/SiteLogo';
@@ -44,8 +44,14 @@ const menuSections: { label: string; items: MenuItem[] }[] = [
             { name: 'Orders', href: '/dashboard/admin/orders', icon: LuShoppingCart },
             { name: 'Returns', href: '/dashboard/admin/returns', icon: LuUndo2 },
             { name: 'Fraud check', href: '/dashboard/admin/fraud-check', icon: LuShieldAlert },
+            // Phones and IPs that may not order on the website (admins).
+            { name: 'Block list', href: '/dashboard/admin/block-list', icon: LuBan },
             // Steadfast parcel booking and sync.
             { name: 'Courier parcels', href: '/dashboard/admin/courier', icon: LuTruck },
+            // POS scanner: parcels the courier brings back go into a bag (returned, restocked).
+            { name: 'Return bag entry', href: '/dashboard/admin/courier/return-bags', icon: LuScanBarcode },
+            // POS scanner: cancel an order that has not gone to the courier yet.
+            { name: 'Cancel by scan', href: '/dashboard/admin/courier/cancel-scan', icon: LuScanLine },
         ],
     },
     {
