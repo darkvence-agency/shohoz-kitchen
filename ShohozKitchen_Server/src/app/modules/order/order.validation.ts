@@ -35,6 +35,8 @@ export const createOrderValidation = z.object({
         zoneId: z.string().optional(),
         // Inside / Outside Dhaka picked at checkout → the flat charge from Settings.
         deliveryArea: z.enum(['inside_dhaka', 'outside_dhaka']).optional(),
+        // Slug of the landing page the order form was on (kept only if it exists).
+        landingPage: z.string().max(100).optional(),
     }),
 });
 

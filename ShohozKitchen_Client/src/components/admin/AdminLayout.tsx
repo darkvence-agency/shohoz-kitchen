@@ -12,7 +12,7 @@ import {
     LuReceipt, LuHandCoins, LuWallet, LuSettings, LuActivity,
     LuZap, LuCreditCard, LuLayoutTemplate, LuUser, LuUserCog, LuShield,
     LuMessageSquare, LuChartLine, LuTarget, LuSearch, LuGlobe,
-    LuPanelLeft, LuChevronRight, LuLogOut, LuX, LuScanBarcode, LuScanLine,
+    LuPanelLeft, LuChevronRight, LuLogOut, LuX, LuScanBarcode, LuScanLine, LuPanelsTopLeft,
 } from 'react-icons/lu';
 import NotificationBell from '@/components/notifications/NotificationBell';
 import { SiteMark } from '@/components/shared/SiteLogo';
@@ -58,6 +58,8 @@ const menuSections: { label: string; items: MenuItem[] }[] = [
         label: 'Catalog',
         items: [
             { name: 'Products', href: '/dashboard/admin/products', icon: LuPackage },
+            // One-product pages for ads, with the order form on the page (/lp/<slug>).
+            { name: 'Landing pages', href: '/dashboard/admin/landing-pages', icon: LuPanelsTopLeft },
             { name: 'Categories', href: '/dashboard/admin/categories', icon: LuLayoutGrid },
             { name: 'Attributes', href: '/dashboard/admin/attributes', icon: LuTags },
             { name: 'Units', href: '/dashboard/admin/units', icon: LuRuler },

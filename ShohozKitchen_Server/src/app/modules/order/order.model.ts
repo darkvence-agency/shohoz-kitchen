@@ -130,6 +130,8 @@ const orderSchema = new Schema(
         // The address a website order was placed from, for the block list. Staff only:
         // left out of every query unless asked for with select('+customerIp').
         customerIp: { type: String, default: '', select: false },
+        // The landing page (/lp/<slug>) a website order was placed from, if any.
+        landingPage: { type: String, default: '' },
         createdBy: { type: Schema.Types.ObjectId, ref: 'User' }, // the staff member, on 'admin' orders
     },
     { timestamps: true, toJSON: { virtuals: true } }

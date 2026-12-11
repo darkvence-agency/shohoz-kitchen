@@ -13,6 +13,7 @@ import { computeShippingCost, getSettings as getShippingSettings, isDeliveryArea
 import { logStockMovements, variantOf, StockMovementInput } from '../inventory/inventory.ledger';
 import { normalizePhone, phonePattern } from '../fraud/fraud.rules';
 import BlocklistService, { normalizeIp } from '../blocklist/blocklist.service';
+import LandingPageService from '../landingPage/landingPage.service';
 
 /**
  * Options only the dashboard's "New order" passes to createOrder. Checkout and guest
@@ -657,6 +658,7 @@ const OrderService = {
             source: opts.adminId ? 'admin' : 'storefront',
             createdBy: opts.adminId || undefined,
             customerIp: opts.adminId ? '' : normalizeIp(opts.customerIp),
+            landingPage: opts.adminId ? '' : await LandingPageService.validSlug(payload.landingPage),
         };
         let order;
         try {
