@@ -872,3 +872,16 @@ h6 {
   border-radius: 4px;
   margin: 8px 0;
 }
+/* ===== Landing pages (/lp/…) =====
+   The page's own font, chosen in the landing page builder. It has to beat the
+   site-wide `* { font-family: Poppins !important }` above, hence the class plus
+   !important. .lp-ui marks the builder's own labels in the preview (kept in Poppins). */
+.lp-root,
+.lp-root *,
+.lp-font {
+  font-family: var(--lp-font), "Hind Siliguri", sans-serif !important;
+}
+.lp-root .lp-ui,
+.lp-root .lp-ui * {
+  font-family: "Poppins", sans-serif !important;
+}

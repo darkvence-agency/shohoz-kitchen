@@ -4,6 +4,7 @@ import { Order } from '../order/order.model';
 import { Product } from '../product/product.model';
 import { slugifyName } from '../product/product.sku';
 import AppError from '../../utils/AppError';
+import { TEMPLATES, sanitizeSections, sanitizeTheme, withSections } from './landingPage.sections';
 
 // What the public page needs from the product: never cost prices or staff fields.
 const PRODUCT_FIELDS = 'name slug sku price originalPrice discount offerStartDate offerEndDate thumbnail images stock status variants colors sizes shippingConfig';
@@ -12,6 +13,7 @@ const PRODUCT_FIELDS = 'name slug sku price originalPrice discount offerStartDat
 const EDITABLE = [
     'title', 'status', 'product', 'headline', 'subheadline', 'heroImage', 'ctaText', 'offerText', 'offerEndsAt',
     'videoUrl', 'benefits', 'gallery', 'description', 'reviews', 'faqs', 'orderHeading', 'metaTitle', 'metaDescription',
+    'template', 'theme', 'sections',
 ] as const;
 
 function pick(payload: Record<string, unknown>) {
@@ -23,6 +25,10 @@ function pick(payload: Record<string, unknown>) {
     if (Array.isArray(out.reviews)) out.reviews = (out.reviews as any[]).filter((r) => r && (String(r.text || '').trim() || String(r.name || '').trim()));
     if (Array.isArray(out.faqs)) out.faqs = (out.faqs as any[]).filter((f) => f && String(f.question || '').trim());
     if (out.offerEndsAt === '') out.offerEndsAt = null;
+    // The builder's fields: cleaned value by value (see landingPage.sections.ts).
+    if (out.template !== undefined) out.template = (TEMPLATES as readonly string[]).includes(String(out.template)) ? out.template : 'classic';
+    if (out.theme !== undefined) out.theme = sanitizeTheme(out.theme as Record<string, unknown>);
+    if (out.sections !== undefined) out.sections = sanitizeSections(out.sections);
     return out;
 }
 
@@ -58,9 +64,9 @@ const LandingPageService = {
     },
 
     async getById(id: string) {
-        const page = await LandingPage.findById(id).populate('product', 'name thumbnail price').lean();
+        const page = await LandingPage.findById(id).populate('product', 'name thumbnail price images').lean();
         if (!page) throw new AppError(404, 'Landing page not found');
-        return page;
+        return withSections(page);
     },
 
     /** The public page: published only, and only while its product is on sale. */
@@ -70,7 +76,7 @@ const LandingPageService = {
             .populate('product', PRODUCT_FIELDS)
             .lean();
         if (!page || !page.product || page.product.status !== 'active') throw new AppError(404, 'This offer is not available');
-        return page;
+        return withSections(page);
     },
 
     async create(payload: Record<string, unknown>, actorId?: string) {

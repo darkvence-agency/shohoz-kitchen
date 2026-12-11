@@ -33,6 +33,17 @@ const body = z.object({
     orderHeading: text(160),
     metaTitle: text(120),
     metaDescription: text(300),
+    // The builder. Shapes are checked loosely here and cleaned field by field in
+    // landingPage.sections.ts, which drops anything it does not know.
+    template: z.enum(['classic', 'bold', 'story']).optional(),
+    theme: z.record(z.string(), z.unknown()).optional(),
+    sections: z.array(z.object({
+        id: z.string().max(40).optional(),
+        type: z.string().max(20),
+        hidden: z.boolean().optional(),
+        bg: z.string().max(20).optional(),
+        data: z.record(z.string(), z.unknown()).optional(),
+    })).max(40).optional(),
 });
 const createValidation = z.object({ body });
 const updateValidation = z.object({ body: body.partial() });

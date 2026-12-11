@@ -1,9 +1,13 @@
 import { Schema, model } from 'mongoose';
 
 // ── Landing pages ────────────────────────────────────────────────────
-// One-product pages for ads: a banner, video, benefits, photos, reviews, FAQ and an
-// order form on the same page, at /lp/<slug>. Every section is optional and shows only
-// when it has content. Orders placed from one carry its slug (order.landingPage).
+// One-product pages for ads at /lp/<slug>, built from sections (see landingPage.sections.ts)
+// in one of three templates, with the order form on the page. Orders placed from one
+// carry its slug (order.landingPage).
+//
+// The flat content fields (headline … orderHeading) are the pre-builder shape. They are
+// kept so pages saved before the builder still open; withSections() turns them into
+// sections on read, and the editor saves sections from then on.
 
 const reviewSchema = new Schema(
     {
@@ -21,6 +25,17 @@ const faqSchema = new Schema(
         answer: { type: String, default: '', trim: true, maxlength: 1000 },
     },
     { _id: false },
+);
+
+const sectionSchema = new Schema(
+    {
+        id: { type: String, required: true },
+        type: { type: String, required: true },
+        hidden: { type: Boolean, default: false },
+        bg: { type: String, default: '' },
+        data: { type: Schema.Types.Mixed, default: () => ({}) },
+    },
+    { _id: false, minimize: false },
 );
 
 const landingPageSchema = new Schema(
@@ -44,6 +59,10 @@ const landingPageSchema = new Schema(
         reviews: { type: [reviewSchema], default: [] },
         faqs: { type: [faqSchema], default: [] },
         orderHeading: { type: String, default: '', trim: true, maxlength: 160 },
+
+        template: { type: String, enum: ['classic', 'bold', 'story'], default: 'classic' },
+        theme: { type: Schema.Types.Mixed, default: () => ({}) },      // sanitizeTheme()
+        sections: { type: [sectionSchema], default: [] },              // sanitizeSections()
 
         metaTitle: { type: String, default: '', trim: true, maxlength: 120 },
         metaDescription: { type: String, default: '', trim: true, maxlength: 300 },
