@@ -8,9 +8,11 @@ import { randomBytes } from 'crypto';
 // http(s) image links, #rrggbb colours and known option names, never markup or CSS.
 
 export const TEMPLATES = ['classic', 'bold', 'story'] as const;
+/** template: built from ready sections. free: WordPress-style rows of elements. */
+export const MODES = ['template', 'free'] as const;
 export const SECTION_TYPES = [
     'hero', 'countdown', 'video', 'benefits', 'gallery', 'text', 'imageText',
-    'reviews', 'faq', 'trust', 'call', 'orderForm',
+    'reviews', 'faq', 'trust', 'call', 'orderForm', 'row',
 ] as const;
 export const FONTS = ['hind', 'noto', 'baloo', 'anek', 'poppins'] as const;
 export const RADII = ['rounded', 'soft', 'square'] as const;
@@ -41,6 +43,85 @@ const list = <T>(v: unknown, max: number, each: (x: any) => T | null): T[] =>
     (Array.isArray(v) ? v : []).slice(0, max).map(each).filter((x): x is T => x !== null);
 
 export const newSectionId = () => randomBytes(5).toString('hex');
+
+// ── Rows of elements (the free, WordPress-style builder) ──
+// A row has 1-3 columns; each column holds elements (heading, text, image, button…)
+// dropped in by staff. Same rules as sections: known names, plain text, safe links.
+
+export const ROW_LAYOUTS = ['1', '1-1', '1-1-1', '1-2', '2-1'] as const;
+export const ELEMENT_TYPES = [
+    'heading', 'text', 'image', 'button', 'video', 'list', 'iconBox', 'badge', 'price', 'countdown', 'spacer', 'divider', 'review',
+] as const;
+const MAX_ELEMENTS_PER_ROW = 60;
+const ALIGN = ['left', 'center', 'right'] as const;
+/** A link a button may open: http(s) only, so no javascript: or data: links. */
+const webUrl = (v: unknown) => {
+    const s = String(v ?? '').trim().slice(0, 500);
+    return /^https?:\/\/[^\s"'<>]+$/i.test(s) ? s : '';
+};
+const num = (v: unknown, min: number, max: number, fallback: number) => {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+
+const ELEMENT: Record<string, (d: Obj) => Obj> = {
+    heading: (d) => ({
+        text: str(d.text, 200), tag: oneOf(d.tag, ['h1', 'h2', 'h3'] as const, 'h2'),
+        size: oneOf(d.size, ['sm', 'md', 'lg', 'xl'] as const, 'lg'), align: oneOf(d.align, ALIGN, 'left'), color: color(d.color),
+    }),
+    text: (d) => ({ text: longText(d.text, 3000), size: oneOf(d.size, ['sm', 'md', 'lg'] as const, 'md'), align: oneOf(d.align, ALIGN, 'left'), color: color(d.color) }),
+    image: (d) => ({
+        src: imageUrl(d.src), alt: str(d.alt, 120), width: oneOf(d.width, ['full', 'lg', 'md', 'sm'] as const, 'full'),
+        align: oneOf(d.align, ALIGN, 'center'), rounded: bool(d.rounded, true), shadow: bool(d.shadow, false), toOrder: bool(d.toOrder, false),
+    }),
+    button: (d) => ({
+        text: str(d.text, 60), action: oneOf(d.action, ['order', 'call', 'link'] as const, 'order'), url: webUrl(d.url),
+        phone: str(d.phone, 20).replace(/[^\d+]/g, ''), align: oneOf(d.align, ['left', 'center', 'right', 'full'] as const, 'left'),
+        style: oneOf(d.style, ['solid', 'outline'] as const, 'solid'), size: oneOf(d.size, ['md', 'lg'] as const, 'lg'), color: color(d.color),
+    }),
+    video: (d) => ({ url: str(d.url, 500) }),
+    list: (d) => ({
+        items: list(d.items, 20, (x) => str(x, 200) || null), icon: oneOf(d.icon, ['check', 'star', 'dot', 'arrow'] as const, 'check'),
+        size: oneOf(d.size, ['md', 'lg'] as const, 'md'),
+    }),
+    iconBox: (d) => ({ icon: oneOf(d.icon, TRUST_ICONS, 'shield'), title: str(d.title, 80), text: longText(d.text, 300), align: oneOf(d.align, ['left', 'center'] as const, 'center') }),
+    badge: (d) => ({ text: str(d.text, 60), align: oneOf(d.align, ALIGN, 'left'), color: color(d.color) }),
+    price: (d) => ({ align: oneOf(d.align, ALIGN, 'left'), size: oneOf(d.size, ['md', 'lg'] as const, 'lg'), showSaving: bool(d.showSaving, true) }),
+    countdown: (d) => ({ heading: str(d.heading, 160), endsAt: isoDate(d.endsAt), align: oneOf(d.align, ALIGN, 'center') }),
+    spacer: (d) => ({ height: num(d.height, 8, 200, 40) }),
+    divider: (d) => ({ style: oneOf(d.style, ['solid', 'dashed', 'dotted'] as const, 'solid'), width: oneOf(d.width, ['full', 'short'] as const, 'full'), color: color(d.color) }),
+    review: (d) => ({ name: str(d.name, 80), text: longText(d.text, 600), rating: num(d.rating, 1, 5, 5), image: imageUrl(d.image) }),
+};
+const HIDE_ON = ['', 'mobile', 'desktop'] as const;
+const cleanId = (v: unknown) => str(v, 20).replace(/[^\w-]/g, '');
+
+function sanitizeRow(d: Obj): Obj {
+    const layout = oneOf(d.layout, ROW_LAYOUTS, '1');
+    const count = layout.split('-').length;
+    const seen = new Set<string>();
+    let total = 0;
+    const columns = Array.from({ length: count }, (_, i) => {
+        const c = Array.isArray(d.columns) ? d.columns[i] : null;
+        const elements = list(c?.elements, 30, (e) => {
+            if (!e || typeof e !== 'object' || !(ELEMENT_TYPES as readonly string[]).includes(String(e.type))) return null;
+            if (++total > MAX_ELEMENTS_PER_ROW) return null;
+            let id = cleanId(e.id);
+            if (!id || seen.has(id)) id = newSectionId();
+            seen.add(id);
+            return { id, type: String(e.type), hideOn: oneOf(e.hideOn, HIDE_ON, ''), data: ELEMENT[String(e.type)](e.data && typeof e.data === 'object' ? e.data : {}) };
+        });
+        return { id: cleanId(c?.id) || newSectionId(), elements };
+    });
+    return {
+        layout,
+        width: oneOf(d.width, ['narrow', 'medium', 'wide', 'full'] as const, 'wide'),
+        padding: oneOf(d.padding, ['none', 'sm', 'md', 'lg'] as const, 'md'),
+        valign: oneOf(d.valign, ['top', 'center'] as const, 'center'),
+        bgImage: imageUrl(d.bgImage),
+        overlay: num(d.overlay, 0, 85, 0),
+        columns,
+    };
+}
 
 /** Each section type's fields, cleaned. Unknown keys are dropped. */
 const SANITIZE: Record<string, (d: Obj) => Obj> = {
@@ -86,6 +167,7 @@ const SANITIZE: Record<string, (d: Obj) => Obj> = {
     }),
     call: (d) => ({ heading: str(d.heading, 160), text: longText(d.text, 300), phone: str(d.phone, 20).replace(/[^\d+]/g, ''), buttonText: str(d.buttonText, 40) }),
     orderForm: (d) => ({ heading: str(d.heading, 160), buttonText: str(d.buttonText, 40), note: str(d.note, 200) }),
+    row: sanitizeRow,
 };
 
 export function sanitizeTheme(t: Obj | undefined) {
@@ -155,10 +237,11 @@ export function legacySections(p: Obj) {
 }
 
 /** A page as the editor and the public page read it: always in the builder's shape. */
-export function withSections<T extends Obj>(page: T): T & { template: string; theme: Obj; sections: Obj[] } {
+export function withSections<T extends Obj>(page: T): T & { mode: string; template: string; theme: Obj; sections: Obj[] } {
     const hasSections = Array.isArray(page.sections) && page.sections.length > 0;
     return {
         ...page,
+        mode: oneOf(page.mode, MODES, 'template'),
         template: oneOf(page.template, TEMPLATES, 'classic'),
         theme: sanitizeTheme(page.theme),
         sections: hasSections ? page.sections : legacySections(page),

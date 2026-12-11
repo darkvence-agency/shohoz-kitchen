@@ -9,7 +9,7 @@ import React, { useEffect, useRef } from 'react';
 import { LuPlus, LuTrash2, LuArrowUp, LuArrowDown } from 'react-icons/lu';
 import { SingleImageUploader, MultipleImageUploader } from '@/components/ui/ImageUploader';
 import { Field, INPUT, TEXTAREA, Toggle, cx } from '@/components/admin/ui';
-import type { LandingSection, TrustIcon } from '@/components/landing/builder';
+import { ROW_LAYOUTS, relayout, type LandingSection, type RowLayout, type TrustIcon } from '@/components/landing/builder';
 
 type Data = Record<string, any>;
 
@@ -30,7 +30,7 @@ export function ColorInput({ value, onChange, placeholder = 'Template colour' }:
     );
 }
 
-function Segment<T extends string | number>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+export function Segment<T extends string | number>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
     return (
         <div className="inline-flex rounded-xl bg-gray-100 p-1">
             {options.map((o) => (
@@ -44,7 +44,7 @@ function Segment<T extends string | number>({ value, options, onChange }: { valu
 }
 
 /** A list of rows (benefits, reviews, questions…) with add, remove and move. */
-function Rows<T>({ items, onChange, make, max, addLabel, render }: {
+export function Rows<T>({ items, onChange, make, max, addLabel, render }: {
     items: T[]; onChange: (items: T[]) => void; make: () => T; max: number; addLabel: string;
     render: (item: T, set: (patch: Partial<T> | T) => void, i: number) => React.ReactNode;
 }) {
@@ -84,13 +84,13 @@ function Rows<T>({ items, onChange, make, max, addLabel, render }: {
     );
 }
 
-const TRUST_ICONS: { id: TrustIcon; label: string }[] = [
+export const TRUST_ICONS: { id: TrustIcon; label: string }[] = [
     { id: 'cash', label: 'Cash' }, { id: 'truck', label: 'Delivery' }, { id: 'shield', label: 'Shield' }, { id: 'refresh', label: 'Return' },
     { id: 'phone', label: 'Phone' }, { id: 'star', label: 'Star' }, { id: 'gift', label: 'Gift' }, { id: 'clock', label: 'Clock' },
 ];
 
 // <input type="datetime-local"> works in local time without a zone; the page stores ISO.
-const toLocalInput = (iso?: string) => {
+export const toLocalInput = (iso?: string) => {
     if (!iso) return '';
     const d = new Date(iso);
     if (isNaN(d.getTime())) return '';
@@ -235,6 +235,9 @@ export default function SectionFields({ section, onChange, productName }: {
                 <Field label="Button text" hint="Empty = কল করুন"><input className={INPUT} value={d.buttonText || ''} maxLength={40} onChange={(e) => set({ buttonText: e.target.value })} /></Field>
             </>;
             break;
+        case 'row':
+            fields = <RowFields data={d} onChange={(data) => onChange({ ...section, data })} />;
+            break;
         case 'orderForm':
             fields = <>
                 <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">The checkout of this page: the product, size/colour, quantity, name, phone, address, delivery charge and total. Every page has one and it can&apos;t be hidden, but you can move it anywhere.</p>
@@ -250,9 +253,50 @@ export default function SectionFields({ section, onChange, productName }: {
     return (
         <div className="space-y-4">
             {fields}
-            <Field label="Background" hint="Empty = the template's background">
+            <Field label="Background" hint={section.type === 'row' ? 'Empty = the page background' : "Empty = the template's background"}>
                 <ColorInput value={section.bg || ''} onChange={(bg) => onChange({ ...section, bg })} />
             </Field>
         </div>
+    );
+}
+
+/* ─── Row (free builder) ────────────────────────────────── */
+
+/** A small drawing of a row layout: one bar per column, widths in proportion. */
+export function LayoutIcon({ parts, active }: { parts: number[]; active?: boolean }) {
+    return (
+        <span className="flex h-7 w-12 gap-[3px]">
+            {parts.map((p, i) => <span key={i} className={cx('rounded-[3px]', active ? 'bg-[var(--color-primary)]' : 'bg-gray-300')} style={{ flex: p }} />)}
+        </span>
+    );
+}
+
+/** A row's layout and look. Its elements are edited by clicking them in the preview. */
+export function RowFields({ data, onChange }: { data: Data; onChange: (d: Data) => void }) {
+    const set = (patch: Data) => onChange({ ...data, ...patch });
+    return (
+        <>
+            <Field label="Columns" hint="On phones the columns stack one under another.">
+                <div className="grid grid-cols-5 gap-1.5">
+                    {ROW_LAYOUTS.map((l) => (
+                        <button key={l.id} type="button" title={l.label} aria-label={l.label} aria-pressed={data.layout === l.id}
+                            onClick={() => onChange(relayout(data, l.id as RowLayout))}
+                            className={cx('flex items-center justify-center rounded-xl border py-2.5', data.layout === l.id ? 'border-[var(--color-primary)] bg-[var(--color-primary-lightest)]' : 'border-gray-200 hover:border-gray-300')}>
+                            <LayoutIcon parts={l.parts} active={data.layout === l.id} />
+                        </button>
+                    ))}
+                </div>
+            </Field>
+            <Field label="Width"><Segment value={data.width || 'wide'} onChange={(width) => set({ width })} options={[{ value: 'narrow', label: 'Narrow' }, { value: 'medium', label: 'Medium' }, { value: 'wide', label: 'Wide' }, { value: 'full', label: 'Full' }]} /></Field>
+            <Field label="Space above and below"><Segment value={data.padding || 'md'} onChange={(padding) => set({ padding })} options={[{ value: 'none', label: 'None' }, { value: 'sm', label: 'S' }, { value: 'md', label: 'M' }, { value: 'lg', label: 'L' }]} /></Field>
+            <Field label="Line up columns"><Segment value={data.valign || 'center'} onChange={(valign) => set({ valign })} options={[{ value: 'top', label: 'Top' }, { value: 'center', label: 'Middle' }]} /></Field>
+            <SingleImageUploader label="Background image (optional)" value={data.bgImage || ''} onChange={(bgImage) => set({ bgImage })} />
+            {data.bgImage && (
+                <Field label={`Darken the image: ${Number(data.overlay) || 0}%`} hint="Darker keeps the text on it readable.">
+
+                    <input type="range" min={0} max={85} step={5} value={Number(data.overlay) || 0} onChange={(e) => set({ overlay: Number(e.target.value) })} className="w-full accent-[var(--color-primary)]" />
+                </Field>
+            )}
+        </>
     );
 }

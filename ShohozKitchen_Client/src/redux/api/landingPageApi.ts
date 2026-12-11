@@ -1,5 +1,5 @@
 import { baseApi } from './baseApi';
-import type { LandingSection, LandingTheme, TemplateId } from '@/components/landing/builder';
+import type { LandingSection, LandingTheme, PageMode, TemplateId } from '@/components/landing/builder';
 
 export interface ILandingReview { name: string; text: string; rating: number; image: string }
 export interface ILandingFaq { question: string; answer: string }
@@ -28,6 +28,7 @@ export interface ILandingPage {
     metaTitle: string;
     metaDescription: string;
     // The builder (the flat fields above are the pre-builder shape, read-only now)
+    mode?: PageMode;
     template: TemplateId;
     theme: LandingTheme;
     sections: LandingSection[];

@@ -35,6 +35,7 @@ const body = z.object({
     metaDescription: text(300),
     // The builder. Shapes are checked loosely here and cleaned field by field in
     // landingPage.sections.ts, which drops anything it does not know.
+    mode: z.enum(['template', 'free']).optional(),
     template: z.enum(['classic', 'bold', 'story']).optional(),
     theme: z.record(z.string(), z.unknown()).optional(),
     sections: z.array(z.object({

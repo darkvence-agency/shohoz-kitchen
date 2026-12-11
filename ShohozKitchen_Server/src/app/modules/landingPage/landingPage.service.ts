@@ -4,7 +4,7 @@ import { Order } from '../order/order.model';
 import { Product } from '../product/product.model';
 import { slugifyName } from '../product/product.sku';
 import AppError from '../../utils/AppError';
-import { TEMPLATES, sanitizeSections, sanitizeTheme, withSections } from './landingPage.sections';
+import { MODES, TEMPLATES, sanitizeSections, sanitizeTheme, withSections } from './landingPage.sections';
 
 // What the public page needs from the product: never cost prices or staff fields.
 const PRODUCT_FIELDS = 'name slug sku price originalPrice discount offerStartDate offerEndDate thumbnail images stock status variants colors sizes shippingConfig';
@@ -13,7 +13,7 @@ const PRODUCT_FIELDS = 'name slug sku price originalPrice discount offerStartDat
 const EDITABLE = [
     'title', 'status', 'product', 'headline', 'subheadline', 'heroImage', 'ctaText', 'offerText', 'offerEndsAt',
     'videoUrl', 'benefits', 'gallery', 'description', 'reviews', 'faqs', 'orderHeading', 'metaTitle', 'metaDescription',
-    'template', 'theme', 'sections',
+    'mode', 'template', 'theme', 'sections',
 ] as const;
 
 function pick(payload: Record<string, unknown>) {
@@ -27,6 +27,7 @@ function pick(payload: Record<string, unknown>) {
     if (out.offerEndsAt === '') out.offerEndsAt = null;
     // The builder's fields: cleaned value by value (see landingPage.sections.ts).
     if (out.template !== undefined) out.template = (TEMPLATES as readonly string[]).includes(String(out.template)) ? out.template : 'classic';
+    if (out.mode !== undefined) out.mode = (MODES as readonly string[]).includes(String(out.mode)) ? out.mode : 'template';
     if (out.theme !== undefined) out.theme = sanitizeTheme(out.theme as Record<string, unknown>);
     if (out.sections !== undefined) out.sections = sanitizeSections(out.sections);
     return out;

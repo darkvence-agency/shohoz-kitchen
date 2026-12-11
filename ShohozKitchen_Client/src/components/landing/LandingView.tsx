@@ -18,13 +18,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
     FiCheck, FiCheckCircle, FiMinus, FiPlus, FiStar, FiPhoneCall, FiTruck, FiShield, FiRefreshCw, FiPhone, FiGift,
-    FiClock, FiDollarSign, FiPlay, FiLock,
+    FiClock, FiDollarSign, FiPlay, FiLock, FiArrowRight,
 } from 'react-icons/fi';
 import { trackBeginCheckout, trackPurchase, trackViewItem, type TrackItem } from '@/lib/marketing';
 import { telHref } from '@/utils/contactLinks';
 import {
-    fontOf, hasContent, radiusOf, sectionMeta, templateOf, textOn,
-    type LandingSection, type LandingTheme, type TemplateId,
+    elementMeta, fontOf, hasContent, isElementType, layoutOf, radiusOf, sectionMeta, templateOf, textOn,
+    type ElementType, type LandingElement, type LandingSection, type LandingTheme, type RowColumn, type TemplateId,
 } from './builder';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
@@ -82,17 +82,18 @@ const hex = (c?: string) => (c && isHex(c) ? c : '');
 const tint = (pct: number, base = '#ffffff') => `color-mix(in srgb, var(--lp-primary) ${pct}%, ${base})`;
 
 /** The page's colours, corners and font as CSS variables, every section reads them. */
-function themeStyle(template: TemplateId, theme: Partial<LandingTheme>): React.CSSProperties {
-    const tpl = templateOf(template);
-    const primary = hex(theme.primary) || tpl.defaults.primary;
-    const accent = hex(theme.accent) || tpl.defaults.accent || primary;
+function themeStyle(template: TemplateId, theme: Partial<LandingTheme>, free = false): React.CSSProperties {
+    // Free pages have no template look: empty colours follow the shop, on white.
+    const defaults = free ? { primary: '', accent: '', background: '#ffffff' } : templateOf(template).defaults;
+    const primary = hex(theme.primary) || defaults.primary;
+    const accent = hex(theme.accent) || defaults.accent || primary;
     const r = radiusOf(theme.radius);
     return {
         '--lp-primary': primary || 'var(--color-primary)',
         '--lp-primary-text': isHex(primary) ? textOn(primary) : '#ffffff',
         '--lp-accent': accent || 'var(--color-primary)',
         '--lp-accent-text': isHex(accent) ? textOn(accent) : '#ffffff',
-        '--lp-bg': hex(theme.background) || tpl.defaults.background,
+        '--lp-bg': hex(theme.background) || defaults.background,
         '--lp-card': r.card,
         '--lp-btn': r.button,
         '--lp-font': fontOf(theme.font).family,
@@ -284,8 +285,9 @@ function Hero({ s, ctx }: { s: LandingSection; ctx: Ctx }) {
     );
 }
 
-function Countdown({ s, ctx }: { s: LandingSection; ctx: Ctx }) {
-    const end = new Date(s.data.endsAt).getTime();
+/** Days, hours, minutes and seconds left until endsAt. */
+function Timer({ endsAt, heading, preview, dark, align = 'center' }: { endsAt: string; heading?: string; preview: boolean; dark: boolean; align?: string }) {
+    const end = new Date(endsAt).getTime();
     // Unknown until the browser runs it: the server's clock would not match the
     // browser's second, and React would throw the page's HTML away.
     const [now, setNow] = useState<number | null>(null);
@@ -296,17 +298,17 @@ function Countdown({ s, ctx }: { s: LandingSection; ctx: Ctx }) {
         return () => { clearTimeout(first); clearInterval(t); };
     }, []);
     const left = now === null ? null : Math.max(0, end - now);
-    if (left === 0 && !ctx.preview) return null;
+    if (left === 0 && !preview) return null;
     const parts = [
         [Math.floor((left ?? 0) / 86400000), 'দিন'],
         [Math.floor((left ?? 0) / 3600000) % 24, 'ঘণ্টা'],
         [Math.floor((left ?? 0) / 60000) % 60, 'মিনিট'],
         [Math.floor((left ?? 0) / 1000) % 60, 'সেকেন্ড'],
     ] as const;
-    const dark = ctx.tpl === 'bold';
+    const justify = align === 'left' ? 'sm:justify-start items-start sm:items-center' : align === 'right' ? 'sm:justify-end items-end sm:items-center' : 'justify-center items-center';
     return (
-        <div className="flex flex-col items-center justify-center gap-5 sm:flex-row sm:gap-8">
-            {s.data.heading && <p className="flex items-center gap-2 text-lg font-bold sm:text-2xl"><FiClock className="text-[var(--lp-primary)]" /> {s.data.heading}</p>}
+        <div className={`flex flex-col gap-5 sm:flex-row sm:gap-8 ${justify}`}>
+            {heading && <p className="flex items-center gap-2 text-lg font-bold sm:text-2xl"><FiClock className="text-[var(--lp-primary)]" /> {heading}</p>}
             <div className="flex gap-2 sm:gap-3" aria-label="Offer ends in">
                 {parts.map(([n, label]) => (
                     <div key={label} className={`w-[70px] py-3 text-center sm:w-[84px] ${dark ? 'bg-gray-900 text-white shadow-lg' : 'text-gray-900 ring-1 ring-black/5'}`}
@@ -318,6 +320,10 @@ function Countdown({ s, ctx }: { s: LandingSection; ctx: Ctx }) {
             </div>
         </div>
     );
+}
+
+function Countdown({ s, ctx }: { s: LandingSection; ctx: Ctx }) {
+    return <Timer endsAt={s.data.endsAt} heading={s.data.heading} preview={ctx.preview} dark={ctx.tpl === 'bold'} />;
 }
 
 function Video({ s, ctx }: { s: LandingSection; ctx: Ctx }) {
@@ -508,6 +514,263 @@ function CallBlock({ s, ctx }: { s: LandingSection; ctx: Ctx }) {
             ) : (
                 ctx.preview && <p className="lp-ui text-sm opacity-60">No phone number yet: add one here or in Site content → Contact.</p>
             )}
+        </div>
+    );
+}
+
+/* ─── Rows of elements (the free, WordPress-style builder) ─ */
+
+/** Drag-and-drop types: a new element from the editor's panel, or one already on the page. */
+export const DND_NEW = 'application/x-lp-element';
+export const DND_MOVE = 'application/x-lp-move';
+
+export type DropTarget = { section: string; col: number; index: number } | { newRow: true };
+export type DropPayload = { kind: 'new'; type: ElementType } | { kind: 'move'; id: string };
+
+/** Preview only: what the editor needs to hear from the page about elements. */
+export interface PreviewBuilder {
+    selectedEl?: string;
+    onSelectElement: (sectionId: string, elementId: string) => void;
+    onDrop: (target: DropTarget, payload: DropPayload) => void;
+}
+
+const isDrag = (e: React.DragEvent) => e.dataTransfer.types.includes(DND_NEW) || e.dataTransfer.types.includes(DND_MOVE);
+const payloadOf = (e: React.DragEvent): DropPayload | null => {
+    const type = e.dataTransfer.getData(DND_NEW);
+    if (type && isElementType(type)) return { kind: 'new', type };
+    const id = e.dataTransfer.getData(DND_MOVE);
+    return id ? { kind: 'move', id } : null;
+};
+const safeBg = (u: string) => (/^(https?:\/\/|\/)[^\s"'<>()]*$/i.test(u) && !u.startsWith('//') ? u : '');
+
+const ALIGN_TEXT: Record<string, string> = { left: 'text-left', center: 'text-center', right: 'text-right' };
+const ALIGN_FLEX: Record<string, string> = { left: 'justify-start', center: 'justify-center', right: 'justify-end' };
+const ALIGN_BLOCK: Record<string, string> = { left: 'mr-auto', center: 'mx-auto', right: 'ml-auto' };
+const COLS: Record<string, string> = { '1': '', '1-1': 'md:grid-cols-2', '1-1-1': 'md:grid-cols-3', '1-2': 'md:grid-cols-[1fr_2fr]', '2-1': 'md:grid-cols-[2fr_1fr]' };
+const ROW_WIDTH: Record<string, string> = { narrow: 'max-w-3xl', medium: 'max-w-5xl', wide: 'max-w-6xl', full: 'max-w-none' };
+const ROW_PAD: Record<string, string> = { none: 'py-0', sm: 'py-6 sm:py-8', md: 'py-12 sm:py-16', lg: 'py-16 sm:py-24' };
+const HEADING_SIZE: Record<string, string> = {
+    sm: 'text-xl sm:text-2xl', md: 'text-2xl sm:text-[30px]', lg: 'text-[28px] sm:text-[40px]', xl: 'text-[34px] sm:text-5xl lg:text-[56px]',
+};
+const TEXT_SIZE: Record<string, string> = { sm: 'text-sm leading-7', md: 'text-base leading-8 sm:text-lg', lg: 'text-lg leading-8 sm:text-xl sm:leading-9' };
+const IMAGE_WIDTH: Record<string, string> = { full: 'w-full', lg: 'w-full sm:w-3/4', md: 'w-2/3 sm:w-1/2', sm: 'w-1/2 sm:w-1/3' };
+const LIST_ICON: Record<string, React.ReactNode> = {
+    check: <FiCheck size={14} strokeWidth={3} />, star: <FiStar size={13} fill="currentColor" />, arrow: <FiArrowRight size={14} strokeWidth={2.5} />,
+    dot: <span className="h-2 w-2 rounded-full bg-current" />,
+};
+
+/** Empty in the editor: a grey box saying what to fill in. Never on the live page. */
+function Placeholder({ ctx, children }: { ctx: Ctx; children: React.ReactNode }) {
+    if (!ctx.preview) return null;
+    return <div className="lp-ui flex min-h-[90px] items-center justify-center rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 px-4 text-center text-xs text-gray-500">{children}</div>;
+}
+
+function ElementView({ el, ctx }: { el: LandingElement; ctx: Ctx }) {
+    const d = el.data || {};
+    const own = (c?: string) => (hex(c) ? { color: hex(c) } : undefined);
+    switch (el.type) {
+        case 'heading': {
+            if (!d.text) return <Placeholder ctx={ctx}>Heading: type its text on the left</Placeholder>;
+            const Tag = (['h1', 'h2', 'h3'].includes(d.tag) ? d.tag : 'h2') as 'h1' | 'h2' | 'h3';
+            return <Tag className={`font-bold leading-[1.25] tracking-tight ${HEADING_SIZE[d.size] || HEADING_SIZE.lg} ${ALIGN_TEXT[d.align] || ''}`} style={own(d.color)}>{d.text}</Tag>;
+        }
+        case 'text':
+            if (!d.text) return <Placeholder ctx={ctx}>Text: type it on the left</Placeholder>;
+            return <p className={`whitespace-pre-line ${TEXT_SIZE[d.size] || TEXT_SIZE.md} ${ALIGN_TEXT[d.align] || ''} ${hex(d.color) ? '' : 'opacity-80'}`} style={own(d.color)}>{d.text}</p>;
+        case 'image': {
+            if (!d.src) return <Placeholder ctx={ctx}>Image: upload one on the left</Placeholder>;
+            const img = (
+                <img src={d.src} alt={d.alt || ''} draggable={!ctx.preview} loading="lazy"
+                    className={`block h-auto ${IMAGE_WIDTH[d.width] || 'w-full'} ${ALIGN_BLOCK[d.align] || 'mx-auto'} ${d.shadow ? 'shadow-[0_24px_48px_-20px_rgba(16,24,40,0.35)]' : ''}`}
+                    style={d.rounded !== false ? R.card : undefined} />
+            );
+            return d.toOrder ? <button type="button" onClick={ctx.scrollToOrder} className="block w-full cursor-pointer">{img}</button> : img;
+        }
+        case 'button': {
+            const text = d.text || DEFAULT_CTA;
+            const full = d.align === 'full';
+            const solid = d.style !== 'outline';
+            const c = hex(d.color);
+            const look = `inline-flex items-center justify-center gap-2 font-bold transition hover:-translate-y-0.5 ${d.size === 'md' ? 'h-12 px-7 text-base' : 'h-14 px-9 text-lg'} ${full ? 'w-full' : ''} ${solid ? 'shadow-[0_10px_24px_-8px_rgba(0,0,0,0.35)]' : 'border-2'}`;
+            const style: React.CSSProperties = solid
+                ? { ...R.btn, background: c || 'var(--lp-accent)', color: c ? textOn(c) : 'var(--lp-accent-text)' }
+                : { ...R.btn, borderColor: c || 'var(--lp-primary)', color: c || 'var(--lp-primary)' };
+            const wrap = (node: React.ReactNode) => <div className={`flex ${full ? '' : ALIGN_FLEX[d.align] || 'justify-start'}`}>{node}</div>;
+            if (d.action === 'link') {
+                if (!d.url) return ctx.preview ? wrap(<span className={look} style={style}>{text}</span>) : null;
+                return wrap(<a href={d.url} target="_blank" rel="noopener noreferrer nofollow" onClick={ctx.preview ? (e) => e.preventDefault() : undefined} className={look} style={style}>{text}</a>);
+            }
+            if (d.action === 'call') {
+                const phone = String(d.phone || ctx.sitePhone || '');
+                const href = telHref(phone);
+                if (!href && !ctx.preview) return null;
+                return wrap(<a href={href || undefined} onClick={ctx.preview ? (e) => e.preventDefault() : undefined} className={look} style={style}><FiPhoneCall /> {text}</a>);
+            }
+            return wrap(<button type="button" onClick={ctx.scrollToOrder} className={look} style={style}>{text}</button>);
+        }
+        case 'video': {
+            const src = embedUrl(d.url);
+            if (!src) return <Placeholder ctx={ctx}>Video: paste a YouTube or Facebook link on the left</Placeholder>;
+            return (
+                <div className="relative w-full overflow-hidden bg-black pt-[56.25%]" style={R.card}>
+                    <iframe src={src} title="Video" className={`absolute inset-0 h-full w-full ${ctx.preview ? 'pointer-events-none' : ''}`} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen />
+                </div>
+            );
+        }
+        case 'list': {
+            const items: string[] = (d.items || []).filter((x: string) => String(x).trim());
+            if (!items.length) return <Placeholder ctx={ctx}>List: add points on the left</Placeholder>;
+            return (
+                <ul className={`space-y-3 ${d.size === 'lg' ? 'text-lg' : 'text-base'}`}>
+                    {items.map((x, i) => (
+                        <li key={i} className="flex items-start gap-3 leading-relaxed">
+                            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--lp-primary)]" style={{ background: tint(13) }}>{LIST_ICON[d.icon] || LIST_ICON.check}</span>
+                            <span>{x}</span>
+                        </li>
+                    ))}
+                </ul>
+            );
+        }
+        case 'iconBox': {
+            const Icon = TRUST_ICON[d.icon] || FiShield;
+            const center = d.align !== 'left';
+            return (
+                <div className={`flex gap-4 ${center ? 'flex-col items-center text-center' : 'items-start'}`}>
+                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-[var(--lp-primary)]" style={{ background: tint(11) }}><Icon size={24} /></span>
+                    <div>
+                        {d.title && <p className="text-lg font-bold">{d.title}</p>}
+                        {d.text && <p className="mt-1 whitespace-pre-line text-sm leading-relaxed opacity-70">{d.text}</p>}
+                    </div>
+                </div>
+            );
+        }
+        case 'badge': {
+            if (!d.text) return <Placeholder ctx={ctx}>Badge: type its text on the left</Placeholder>;
+            const c = hex(d.color);
+            return (
+                <div className={ALIGN_TEXT[d.align] || ''}>
+                    <span className="inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-bold"
+                        style={c ? { background: c, color: textOn(c) } : { background: tint(12), color: 'var(--lp-primary)' }}>{d.text}</span>
+                </div>
+            );
+        }
+        case 'price': {
+            const off = percentOff(ctx.price, ctx.listPrice);
+            return (
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${ALIGN_FLEX[d.align] || 'justify-start'}`}>
+                    <span className={`font-extrabold leading-none tracking-tight text-[var(--lp-primary)] ${d.size === 'md' ? 'text-3xl' : 'text-4xl sm:text-5xl'}`}>{taka(ctx.price)}</span>
+                    {off > 0 && <span className="text-lg line-through opacity-50">{taka(ctx.listPrice)}</span>}
+                    {off > 0 && d.showSaving !== false && <span className="rounded-full bg-[var(--lp-accent)] px-3 py-1 text-sm font-bold text-[var(--lp-accent-text)]">{off}% ছাড় · সাশ্রয় {taka(ctx.listPrice - ctx.price)}</span>}
+                </div>
+            );
+        }
+        case 'countdown':
+            if (!d.endsAt) return <Placeholder ctx={ctx}>Countdown: set the end time on the left</Placeholder>;
+            return <Timer endsAt={d.endsAt} heading={d.heading} preview={ctx.preview} dark={false} align={d.align} />;
+        case 'spacer':
+            return <div aria-hidden style={{ height: Math.min(200, Math.max(8, Number(d.height) || 40)) }} className={ctx.preview ? 'lp-ui rounded bg-[repeating-linear-gradient(45deg,transparent_0_6px,rgba(14,165,233,0.08)_6px_12px)]' : ''} />;
+        case 'divider':
+            return <hr className={`border-0 border-t-2 ${d.width === 'short' ? 'mx-auto w-24' : 'w-full'}`} style={{ borderTopStyle: d.style || 'solid', borderColor: hex(d.color) || 'rgba(0,0,0,0.1)' }} />;
+        case 'review':
+            if (!d.text && !d.name) return <Placeholder ctx={ctx}>Review: type it on the left</Placeholder>;
+            return (
+                <figure className="flex flex-col bg-white p-6 text-gray-800 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_12px_32px_-16px_rgba(16,24,40,0.12)] ring-1 ring-black/[0.06]" style={R.card}>
+                    {d.image && <img src={d.image} alt="" draggable={!ctx.preview} className="mb-4 max-h-72 w-full object-contain" style={R.btn} loading="lazy" />}
+                    <div className="flex gap-0.5 text-amber-400">{Array.from({ length: d.rating || 5 }).map((_, j) => <FiStar key={j} fill="currentColor" size={16} />)}</div>
+                    {d.text && <blockquote className="mt-3 whitespace-pre-line leading-7 text-gray-700">{d.text}</blockquote>}
+                    {d.name && (
+                        <figcaption className="mt-4 flex items-center gap-3 border-t border-gray-100 pt-4">
+                            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--lp-primary)] text-sm font-bold text-[var(--lp-primary-text)]">{String(d.name).trim().charAt(0)}</span>
+                            <span className="text-sm font-semibold text-gray-900">{d.name}</span>
+                        </figcaption>
+                    )}
+                </figure>
+            );
+        default:
+            return null;
+    }
+}
+
+/** A row: 1-3 columns of elements on its own background. In the editor, columns take drops. */
+function Row({ s, ctx, builder }: { s: LandingSection; ctx: Ctx; builder?: PreviewBuilder }) {
+    const d = s.data || {};
+    const columns: RowColumn[] = (d.columns || []).slice(0, layoutOf(d.layout).parts.length);
+    const [over, setOver] = useState<{ col: number; index: number } | null>(null);
+    const editing = ctx.preview && !!builder;
+    const bgImage = safeBg(String(d.bgImage || ''));
+    const overlay = Math.min(85, Math.max(0, Number(d.overlay) || 0)) / 100;
+    const style: React.CSSProperties = {
+        ...(s.bg ? { background: s.bg, color: textOn(s.bg) } : {}),
+        ...(bgImage ? {
+            backgroundImage: `linear-gradient(rgba(0,0,0,${overlay}), rgba(0,0,0,${overlay})), url("${bgImage}")`,
+            backgroundSize: 'cover', backgroundPosition: 'center', ...(overlay >= 0.35 ? { color: '#ffffff' } : {}),
+        } : {}),
+    };
+
+    const indexAt = (colEl: HTMLElement, y: number) => {
+        const items = Array.from(colEl.querySelectorAll<HTMLElement>(':scope > [data-el]'));
+        return items.filter((it) => { const r = it.getBoundingClientRect(); return r.top + r.height / 2 < y; }).length;
+    };
+    const line = <div className="lp-ui h-1 rounded-full bg-sky-500 shadow-[0_0_0_3px_rgba(14,165,233,0.2)]" />;
+
+    return (
+        <div style={style}>
+            <div className={`mx-auto ${ROW_WIDTH[d.width] || ROW_WIDTH.wide} px-4 sm:px-6 ${ROW_PAD[d.padding] || ROW_PAD.md}`}>
+                <div className={`grid gap-8 md:gap-12 ${COLS[d.layout] || ''} ${d.valign === 'top' ? 'items-start' : 'items-center'}`}>
+                    {columns.map((col, ci) => (
+                        <div key={col.id || ci} className="flex min-w-0 flex-col gap-5"
+                            onDragOver={editing ? (e) => { if (!isDrag(e)) return; e.preventDefault(); e.stopPropagation(); setOver({ col: ci, index: indexAt(e.currentTarget, e.clientY) }); } : undefined}
+                            onDragLeave={editing ? (e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); } : undefined}
+                            onDrop={editing ? (e) => {
+                                e.preventDefault(); e.stopPropagation();
+                                const p = payloadOf(e);
+                                if (p) builder!.onDrop({ section: s.id, col: ci, index: indexAt(e.currentTarget, e.clientY) }, p);
+                                setOver(null);
+                            } : undefined}>
+                            {(col.elements || []).map((el, i) => {
+                                const hide = el.hideOn === 'mobile' ? (editing ? 'max-sm:opacity-30' : 'max-sm:hidden') : el.hideOn === 'desktop' ? (editing ? 'sm:opacity-30' : 'sm:hidden') : '';
+                                const body = <ElementView el={el} ctx={ctx} />;
+                                return (
+                                    <React.Fragment key={el.id}>
+                                        {editing && over?.col === ci && over.index === i && line}
+                                        {editing ? (
+                                            <div data-el={el.id} draggable
+                                                onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData(DND_MOVE, el.id); e.dataTransfer.effectAllowed = 'move'; }}
+                                                onDragEnd={() => setOver(null)}
+                                                onClick={(e) => { e.stopPropagation(); builder!.onSelectElement(s.id, el.id); }}
+                                                className={`relative cursor-pointer outline-offset-4 ${hide} ${builder!.selectedEl === el.id ? 'rounded outline outline-2 outline-sky-500' : 'rounded hover:outline hover:outline-1 hover:outline-dashed hover:outline-sky-400'}`}>
+                                                {builder!.selectedEl === el.id && <span className="lp-ui absolute -top-3 left-1 z-10 rounded bg-sky-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">{elementMeta(el.type).label}</span>}
+                                                {body}
+                                            </div>
+                                        ) : (hide ? <div className={hide}>{body}</div> : <React.Fragment>{body}</React.Fragment>)}
+                                    </React.Fragment>
+                                );
+                            })}
+                            {editing && over?.col === ci && over.index >= (col.elements || []).length && line}
+                            {editing && !(col.elements || []).length && (
+                                <div className="lp-ui flex min-h-[110px] items-center justify-center rounded-xl border-2 border-dashed border-sky-300 bg-sky-50/60 px-4 text-center text-xs font-medium text-sky-700">
+                                    Drag an element here
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+/** The editor's drop area under the last section: an element dropped here starts a new row. */
+function NewRowDrop({ builder }: { builder: PreviewBuilder }) {
+    const [over, setOver] = useState(false);
+    return (
+        <div className="lp-ui mx-auto max-w-6xl px-4 py-8 sm:px-6">
+            <div onDragOver={(e) => { if (!isDrag(e)) return; e.preventDefault(); setOver(true); }}
+                onDragLeave={() => setOver(false)}
+                onDrop={(e) => { e.preventDefault(); const p = payloadOf(e); if (p) builder.onDrop({ newRow: true }, p); setOver(false); }}
+                className={`flex min-h-[90px] items-center justify-center rounded-2xl border-2 border-dashed text-sm font-medium transition ${over ? 'border-sky-500 bg-sky-50 text-sky-700' : 'border-gray-300 text-gray-400'}`}>
+                <FiPlus className="mr-1.5" /> Drop an element here to start a new row
+            </div>
         </div>
     );
 }
@@ -714,7 +977,7 @@ const SIZE: Record<string, Size> = {
 
 export interface LandingBrand { name?: string; logo?: string }
 
-export default function LandingView({ page, preview = false, sitePhone = '', brand = {}, selectedId, onSelect }: {
+export default function LandingView({ page, preview = false, sitePhone = '', brand = {}, selectedId, onSelect, builder }: {
     page: any;
     preview?: boolean;
     sitePhone?: string;
@@ -722,7 +985,10 @@ export default function LandingView({ page, preview = false, sitePhone = '', bra
     brand?: LandingBrand;
     selectedId?: string;
     onSelect?: (id: string) => void;
+    /** Preview of a free page: element selection and drag-and-drop. */
+    builder?: PreviewBuilder;
 }) {
+    const free = page.mode === 'free';
     const product = page.product || {};
     const tpl: TemplateId = templateOf(page.template).id;
     const theme: Partial<LandingTheme> = page.theme || {};
@@ -751,7 +1017,7 @@ export default function LandingView({ page, preview = false, sitePhone = '', bra
 
     let band = 0;
     return (
-        <div className={`lp-root min-h-screen text-gray-900 antialiased ${sticky ? 'pb-20 sm:pb-0' : ''}`} style={{ ...themeStyle(tpl, theme), background: 'var(--lp-bg)' }}>
+        <div className={`lp-root min-h-screen text-gray-900 antialiased ${sticky ? 'pb-20 sm:pb-0' : ''}`} style={{ ...themeStyle(tpl, theme, free), background: 'var(--lp-bg)' }}>
             {font.id !== 'poppins' && <link rel="stylesheet" href={`https://fonts.googleapis.com/css2?family=${font.css}&display=swap`} precedence="default" />}
 
             {theme.showHeader !== false && (
@@ -770,6 +1036,7 @@ export default function LandingView({ page, preview = false, sitePhone = '', bra
                 {sections.map((s) => {
                     let body: React.ReactNode;
                     if (s.type === 'hero') body = <Hero s={s} ctx={ctx} />;
+                    else if (s.type === 'row') body = (preview && !hasContent(s) && !builder) ? <Frame tpl={tpl} index={0} bg={s.bg} size="medium"><EmptySection type={s.type} /></Frame> : <Row s={s} ctx={ctx} builder={builder} />;
                     else {
                         const index = band++;
                         const empty = preview && !hasContent(s);
@@ -791,13 +1058,14 @@ export default function LandingView({ page, preview = false, sitePhone = '', bra
                     }
                     if (!preview) return <React.Fragment key={s.id}>{body}</React.Fragment>;
                     return (
-                        <div key={s.id} id={`lp-${s.id}`} onClickCapture={() => onSelect?.(s.id)}
+                        <div key={s.id} id={`lp-${s.id}`} onClick={() => onSelect?.(s.id)}
                             className={`relative cursor-pointer outline-offset-[-3px] transition-[outline] ${selectedId === s.id ? 'outline outline-[3px] outline-sky-500' : 'hover:outline hover:outline-2 hover:outline-dashed hover:outline-sky-400'}`}>
                             {selectedId === s.id && <span className="lp-ui absolute left-2 top-2 z-10 rounded bg-sky-500 px-2 py-0.5 text-[11px] font-semibold text-white">{sectionMeta(s.type).label}</span>}
                             {body}
                         </div>
                     );
                 })}
+                {preview && builder && free && <NewRowDrop builder={builder} />}
             </main>
 
             <footer className="border-t border-black/[0.06] bg-white">

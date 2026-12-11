@@ -60,6 +60,7 @@ const landingPageSchema = new Schema(
         faqs: { type: [faqSchema], default: [] },
         orderHeading: { type: String, default: '', trim: true, maxlength: 160 },
 
+        mode: { type: String, enum: ['template', 'free'], default: 'template' },   // free = rows of elements
         template: { type: String, enum: ['classic', 'bold', 'story'], default: 'classic' },
         theme: { type: Schema.Types.Mixed, default: () => ({}) },      // sanitizeTheme()
         sections: { type: [sectionSchema], default: [] },              // sanitizeSections()
