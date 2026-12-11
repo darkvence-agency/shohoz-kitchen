@@ -4,21 +4,6 @@ import React from 'react';
 import { LuCheck, LuInfo } from 'react-icons/lu';
 import { Btn, cx } from '@/components/admin/ui';
 
-/** A labelled group of cards on the Settings page (Business / Store / Account). */
-export function SettingsSection({ id, title, description, children }: {
-    id: string; title: string; description?: React.ReactNode; children: React.ReactNode;
-}) {
-    return (
-        <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-6">
-            <div className="mb-3">
-                <h2 id={`${id}-title`} className="text-xs font-semibold uppercase tracking-wider text-gray-500">{title}</h2>
-                {description && <p className="mt-0.5 text-sm text-gray-500">{description}</p>}
-            </div>
-            {children}
-        </section>
-    );
-}
-
 /** Soft grey explainer box, as in the client's design. */
 export function Note({ children, className }: { children: React.ReactNode; className?: string }) {
     return (
