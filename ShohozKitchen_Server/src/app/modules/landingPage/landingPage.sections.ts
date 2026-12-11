@@ -46,7 +46,7 @@ export const newSectionId = () => randomBytes(5).toString('hex');
 const SANITIZE: Record<string, (d: Obj) => Obj> = {
     hero: (d) => ({
         offerText: str(d.offerText, 160), headline: str(d.headline, 160), subheadline: longText(d.subheadline, 400),
-        image: imageUrl(d.image), buttonText: str(d.buttonText, 40), showPrice: bool(d.showPrice, true),
+        image: imageUrl(d.image), buttonText: str(d.buttonText, 40), showPrice: bool(d.showPrice, true), showBadges: bool(d.showBadges, true),
     }),
     countdown: (d) => ({ heading: str(d.heading, 160), endsAt: isoDate(d.endsAt) }),
     video: (d) => ({ heading: str(d.heading, 160), url: str(d.url, 500) }),
@@ -97,6 +97,7 @@ export function sanitizeTheme(t: Obj | undefined) {
         font: oneOf(theme.font, FONTS, 'hind'),
         radius: oneOf(theme.radius, RADII, 'rounded'),
         stickyButton: bool(theme.stickyButton, true),
+        showHeader: bool(theme.showHeader, true),
     };
 }
 

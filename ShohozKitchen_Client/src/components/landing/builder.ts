@@ -21,6 +21,7 @@ export interface LandingTheme {
     font: FontId;
     radius: RadiusId;
     stickyButton: boolean;
+    showHeader: boolean;  // the logo bar at the top
 }
 
 export interface LandingSection {
@@ -121,7 +122,7 @@ export const TEMPLATES: TemplateMeta[] = [
     {
         id: 'classic', label: 'Classic', tagline: 'Clean and bright, photos first, the form at the end. Suits any product.',
         defaults: { primary: '', accent: '', background: '#f6f7f9' },
-        theme: { font: 'hind', radius: 'rounded', stickyButton: true },
+        theme: { font: 'hind', showHeader: true, radius: 'rounded', stickyButton: true },
         sections: (c) => [
             makeSection('hero', c), makeSection('video', c), makeSection('benefits', c), makeSection('gallery', c),
             makeSection('text', c), makeSection('reviews', c), makeSection('faq', c), makeSection('orderForm', c),
@@ -130,7 +131,7 @@ export const TEMPLATES: TemplateMeta[] = [
     {
         id: 'bold', label: 'Bold Offer', tagline: 'Strong colours, big price and a countdown, the form near the top. For sales and ads.',
         defaults: { primary: '#b91c1c', accent: '#facc15', background: '#fff7ed' },
-        theme: { font: 'baloo', radius: 'soft', stickyButton: true },
+        theme: { font: 'baloo', showHeader: true, radius: 'soft', stickyButton: true },
         sections: (c) => [
             makeSection('hero', c, { ...sectionMeta('hero').make(c), offerText: 'আজকের বিশেষ অফার' }),
             makeSection('countdown', c),
@@ -142,7 +143,7 @@ export const TEMPLATES: TemplateMeta[] = [
     {
         id: 'story', label: 'Story', tagline: 'Video first, then the problem and the fix, with plenty of reviews. For new or premium products.',
         defaults: { primary: '#0f766e', accent: '', background: '#ffffff' },
-        theme: { font: 'anek', radius: 'soft', stickyButton: true },
+        theme: { font: 'anek', showHeader: true, radius: 'soft', stickyButton: true },
         sections: (c) => [
             makeSection('hero', c),
             makeSection('video', c, { heading: 'দেখুন কীভাবে কাজ করে', url: '' }),

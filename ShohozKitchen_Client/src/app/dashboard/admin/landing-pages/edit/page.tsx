@@ -230,7 +230,7 @@ function Builder({ page }: { page: ILandingPage }) {
     /* Template */
     const applyTemplate = (id: TemplateId) => {
         if (id === draft.template) return;
-        setDraft((d) => ({ ...d, template: id, theme: { ...templateTheme(id), stickyButton: d.theme.stickyButton } }));
+        setDraft((d) => ({ ...d, template: id, theme: { ...templateTheme(id), stickyButton: d.theme.stickyButton, showHeader: d.theme.showHeader } }));
         toast.success(`${templateOf(id).label} look applied. Your sections are kept.`);
     };
     const resetSections = () => {
@@ -537,7 +537,9 @@ function DesignPanel({ draft, applyTemplate, resetSections, setTheme }: {
                 </div>
             </section>
 
-            <section>
+            <section className="space-y-3">
+                <Toggle label={<span><span className="font-medium text-gray-800">Logo bar at the top</span><span className="block text-xs text-gray-500">Your logo, with an order button on wide screens.</span></span>}
+                    checked={t.showHeader !== false} onChange={(showHeader) => setTheme({ showHeader })} />
                 <Toggle label={<span><span className="font-medium text-gray-800">Order button pinned on phones</span><span className="block text-xs text-gray-500">A bar at the bottom of the screen that jumps to the order form.</span></span>}
                     checked={t.stickyButton !== false} onChange={(stickyButton) => setTheme({ stickyButton })} />
             </section>

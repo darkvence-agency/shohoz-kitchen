@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import LandingView from '@/components/landing/LandingView';
+import LandingView, { type LandingBrand } from '@/components/landing/LandingView';
 
 type Draft = { page: any; sitePhone: string; selectedId: string };
 
@@ -11,7 +11,7 @@ type Draft = { page: any; sitePhone: string; selectedId: string };
  * it which section was clicked. Messages: in "lp:page" / "lp:scroll", out "lp:ready" /
  * "lp:select".
  */
-export default function PreviewFrame() {
+export default function PreviewFrame({ brand }: { brand: LandingBrand }) {
     const [draft, setDraft] = useState<Draft | null>(null);
 
     useEffect(() => {
@@ -31,6 +31,7 @@ export default function PreviewFrame() {
         <LandingView
             page={draft.page}
             preview
+            brand={brand}
             sitePhone={draft.sitePhone}
             selectedId={draft.selectedId}
             onSelect={(id) => window.parent?.postMessage({ type: 'lp:select', id }, window.location.origin)}

@@ -124,6 +124,7 @@ export default function SectionFields({ section, onChange, productName }: {
                 <SingleImageUploader label="Banner image" value={d.image || ''} onChange={(url) => set({ image: url })} hint="Empty = the product photo" />
                 <Field label="Button text" hint="Empty = এখনই অর্ডার করুন"><input className={INPUT} value={d.buttonText || ''} maxLength={40} onChange={(e) => set({ buttonText: e.target.value })} /></Field>
                 <Toggle label="Show the price" checked={d.showPrice !== false} onChange={(v) => set({ showPrice: v })} />
+                <Toggle label="Show the promises (cash on delivery, home delivery…)" checked={d.showBadges !== false} onChange={(v) => set({ showBadges: v })} />
             </>;
             break;
         case 'countdown':

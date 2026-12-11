@@ -885,3 +885,8 @@ h6 {
 .lp-root .lp-ui * {
   font-family: "Poppins", sans-serif !important;
 }
+/* The Bold Offer banner button: a gentle grow-and-settle that never fades it out. */
+@keyframes lp-nudge {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}

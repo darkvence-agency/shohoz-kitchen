@@ -5,6 +5,7 @@ import { decodeSlug } from '@/lib/productUrl';
 import LandingView from '@/components/landing/LandingView';
 import { getSiteContent } from '@/lib/siteContent.server';
 import { resolveContactChannels } from '@/utils/contactLinks';
+import { brandOf } from '@/components/landing/brand';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 
@@ -40,6 +41,7 @@ export default async function LandingPageRoute({ params }: { params: Promise<{ s
     const page = await getLandingPage(decodeSlug((await params).slug));
     if (!page) notFound();
     // The Call button falls back to the shop's own number.
-    const { phone } = resolveContactChannels(await getSiteContent());
-    return <LandingView page={page} sitePhone={phone} />;
+    const site: any = await getSiteContent();
+    const { phone } = resolveContactChannels(site);
+    return <LandingView page={page} sitePhone={phone} brand={brandOf(site)} />;
 }
