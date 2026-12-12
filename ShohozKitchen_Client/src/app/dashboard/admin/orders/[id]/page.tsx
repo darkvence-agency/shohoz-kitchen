@@ -51,6 +51,7 @@ import FraudOrderBanner from '../../fraud-check/FraudOrderBanner';
 import PrintOrdersModal, { type PrintKind } from '@/components/admin/print/PrintOrdersModal';
 import EditOrderModal from '@/components/admin/orders/EditOrderModal';
 import OrderSourceChip from '@/components/admin/orders/OrderSourceChip';
+import { ContactButtons, PhoneLink } from '@/components/admin/orders/CustomerContact';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/redux/store';
 
@@ -703,8 +704,9 @@ export default function OrderDetailsPage() {
                                 </div>
                                 <div className="flex items-center gap-3 text-sm text-gray-600">
                                     <FiPhone size={14} />
-                                    <span>{order.user?.phone || order.shippingAddress?.phone || 'N/A'}</span>
+                                    <span><PhoneLink phone={order.user?.phone || order.shippingAddress?.phone || 'N/A'} /></span>
                                 </div>
+                                <ContactButtons phone={order.user?.phone || order.shippingAddress?.phone} className="pt-1" />
                                 {order.customerIp && (
                                     <div className="flex items-center gap-3 text-sm text-gray-600" title="The address this website order was placed from">
                                         <FiGlobe size={14} />
@@ -726,7 +728,7 @@ export default function OrderDetailsPage() {
                             <p className="font-bold text-gray-800 mb-1">{order.shippingAddress?.fullName || 'N/A'}</p>
                             <p>{order.shippingAddress?.address || ''}</p>
                             <p>{[order.shippingAddress?.area, order.shippingAddress?.city, order.shippingAddress?.postalCode].filter(Boolean).join(', ') || ''}</p>
-                            {order.shippingAddress?.phone && <p>{order.shippingAddress.phone}</p>}
+                            {order.shippingAddress?.phone && <p><PhoneLink phone={order.shippingAddress.phone} /></p>}
                             <p className="mt-2 font-bold text-gray-400 flex items-center gap-1 uppercase text-[10px]">
                                 <FiTruck size={12} />
                                 {order.shippingMethod || 'Standard'} Delivery

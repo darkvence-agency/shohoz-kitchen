@@ -21,6 +21,7 @@ import {
 } from '@/components/admin/ui';
 import PrintOrdersModal, { type PrintJob, type PrintKind } from '@/components/admin/print/PrintOrdersModal';
 import OrderSourceChip, { orderSourceLabel } from '@/components/admin/orders/OrderSourceChip';
+import { PhoneLink } from '@/components/admin/orders/CustomerContact';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/redux/store';
 
@@ -374,7 +375,7 @@ function OrdersPageInner() {
                                     </td>
                                     <td className={TD}>
                                         <p className="max-w-[180px] truncate text-gray-900">{customerName(o)}</p>
-                                        <p className="mt-0.5 text-xs text-gray-400">{customerPhone(o)}</p>
+                                        <p className="mt-0.5 text-xs text-gray-400"><PhoneLink phone={customerPhone(o)} /></p>
                                     </td>
                                     <td className={TD}>
                                         <BadgeSelect ariaLabel="Order status" tone={ORDER_TONE[o.status] || 'gray'} value={o.status || 'pending'}
@@ -437,7 +438,7 @@ function OrdersPageInner() {
                                 <div className="mt-3 flex items-end justify-between gap-3">
                                     <div className="min-w-0">
                                         <p className="truncate text-sm text-gray-900">{customerName(o)}</p>
-                                        <p className="text-xs text-gray-400">{customerPhone(o)}{parcelId(o) && ` · ${parcelId(o)}`}</p>
+                                        <p className="text-xs text-gray-400"><PhoneLink phone={customerPhone(o)} />{parcelId(o) && ` · ${parcelId(o)}`}</p>
                                     </div>
                                     <div className="shrink-0 text-right">
                                         <p className="font-semibold text-gray-900">{taka(o.total)}</p>
